@@ -1,0 +1,201 @@
+package io.github.tux4us.miriquidicoin.data.repo
+
+import io.github.tux4us.miriquidicoin.core.bitcoin.ExtendedPublicKey
+import io.github.tux4us.miriquidicoin.core.bitcoin.ScriptType
+import io.github.tux4us.miriquidicoin.core.importer.CoinbaseCsvImporter
+import io.github.tux4us.miriquidicoin.core.importer.ImportResult
+import io.github.tux4us.miriquidicoin.core.net.Http
+import io.github.tux4us.miriquidicoin.core.sync.BitstampPriceSource
+import io.github.tux4us.miriquidicoin.core.sync.CoinbaseClient
+import io.github.tux4us.miriquidicoin.core.sync.EsploraWalletSync
+import io.github.tux4us.miriquidicoin.core.model.withTypeOverrides
+import io.github.tux4us.miriquidicoin.data.db.UserOverrideEntity
+import io.github.tux4us.miriquidicoin.core.importer.PocketCsvImporter
+import io.github.tux4us.miriquidicoin.core.importer.TransferMatcher
+import io.github.tux4us.miriquidicoin.core.importer.WalletOfSatoshiCsvImporter
+import io.github.tux4us.miriquidicoin.core.model.Account
+import io.github.tux4us.miriquidicoin.core.model.AccountType
+import io.github.tux4us.miriquidicoin.core.model.EventType
+import io.github.tux4us.miriquidicoin.core.model.Network
+import io.github.tux4us.miriquidicoin.core.model.TransferLink
+import io.github.tux4us.miriquidicoin.core.model.TxEvent
+import io.github.tux4us.miriquidicoin.core.price.InMemoryPriceProvider
+import io.github.tux4us.miriquidicoin.core.price.PriceProvider
+import io.github.tux4us.miriquidicoin.core.sample.SampleData
+import io.github.tux4us.miriquidicoin.data.db.AccountEntity
+import io.github.tux4us.miriquidicoin.data.db.PricePointEntity
+import io.github.tux4us.miriquidicoin.data.db.RawRecordEntity
+import io.github.tux4us.miriquidicoin.data.db.SettingEntity
+import io.github.tux4us.miriquidicoin.data.db.TrackerDao
+import io.github.tux4us.miriquidicoin.data.db.TransferLinkEntity
+import io.github.tux4us.miriquidicoin.data.db.TxEventEntity
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+
+data class PortfolioData(
+    val accounts: List<Account>,
+    val events: List<TxEvent>,
+    /** Links, die die Engine verwendet (bestätigt oder per Tx-Hash sicher). */
+    val links: List<TransferLink>,
+    /** Unbestätigte Vorschläge für die Prüfliste. */
+    val suggestedLinks: List<TransferLink>,
+    val prices: PriceProvider,
+    val currentPriceEur: BigDecimal,
+    val reform2027Enabled: Boolean,
+    val containsSampleData: Boolean,
+    val typeOverrides: Map<String, EventType>,
+    val esploraUrl: String,
+)
+
+data class ImportSummary(val imported: Int, val skipped: Int, val issues: List<String>, val newLinkSuggestions: Int, val info: String? = null)
+
+/** Brücke zwischen verschlüsselter Datenbank (Room) und der reinen Kotlin-Engine in :core. */
+class TrackerRepository(private val dao: TrackerDao) {
+
+    suspend fun seedSampleDataIfEmpty() {
+        if (dao.accountCount() > 0) return
+        dao.upsertAccounts(SampleData.accounts.map { it.toEntity() })
+        dao.insertEvents(SampleData.events.map { it.toEntity() })
+        dao.insertLinks(SampleData.links.map { TransferLinkEntity(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) })
+        val start = LocalDate.of(2023, 1, 1)
+        val end = LocalDate.of(2026, 12, 31)
+        dao.upsertPrices(
+            generateSequence(start) { it.plusMonths(1) }.takeWhile { !it.isAfter(end) }.mapNotNull { d ->
+                SampleData.prices.eurPerBtc(d)?.let { PricePointEntity(d.toString(), it.toPlainString(), "BEISPIEL") }
+            }.toList(),
+        )
+        dao.upsertSettings(listOf(SettingEntity(KEY_SAMPLE, "true")))
+    }
+
+    suspend fun load(): PortfolioData {
+        val prices = dao.prices().associate { LocalDate.parse(it.date) to BigDecimal(it.eurPerBtc) }
+        val allLinks = dao.links().map { TransferLink(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) }
+        val (active, suggested) = allLinks.partition { it.confirmedByUser || it.confidence >= 1.0 }
+        return PortfolioData(
+            accounts = dao.accounts().map { it.toModel() },
+            events = dao.events().map { it.toModel() }.withTypeOverrides(typeOverrides()),
+            links = active,
+            suggestedLinks = suggested,
+            prices = InMemoryPriceProvider(prices),
+            currentPriceEur = prices.maxByOrNull { it.key }?.value ?: BigDecimal.ZERO,
+            reform2027Enabled = dao.setting(KEY_REFORM) == "true",
+            containsSampleData = dao.setting(KEY_SAMPLE) == "true",
+            typeOverrides = typeOverrides(),
+            esploraUrl = esploraUrl(),
+        )
+    }
+
+    private suspend fun typeOverrides(): Map<String, EventType> =
+        dao.overrides().filter { it.field == "type" }.sortedBy { it.createdAtMs }
+            .associate { it.eventId to EventType.valueOf(it.newValue) }
+
+    /** Umklassifizieren: Korrektur als eigene Schicht (user_override), Rohdaten bleiben unverändert. */
+    suspend fun setTypeOverride(eventId: String, type: EventType?) {
+        dao.deleteOverrides(eventId, "type")
+        if (type != null) dao.insertOverrides(listOf(UserOverrideEntity("$eventId:type", eventId, "type", type.name, "Nutzer", System.currentTimeMillis())))
+    }
+
+    suspend fun esploraUrl(): String = dao.setting(KEY_ESPLORA) ?: EsploraWalletSync.DEFAULT_ESPLORA
+    suspend fun setEsploraUrl(url: String) = dao.upsertSettings(listOf(SettingEntity(KEY_ESPLORA, url.trim().trimEnd('/'))))
+
+    /** BitBox/xpub-Wallet über Esplora abgleichen (blockierend, im IO-Dispatcher aufrufen). */
+    suspend fun syncWallet(accountId: String, http: Http, onProgress: (String) -> Unit): ImportSummary {
+        val acc = dao.accounts().first { it.id == accountId }
+        val xpub = acc.xpub ?: error("Kein xpub hinterlegt")
+        val type = scriptTypeOf(acc.source)
+        val res = EsploraWalletSync(http, esploraUrl()).sync(accountId, xpub, type, onProgress)
+        return store(acc.toModel(), ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
+            .copy(info = "${res.usedAddresses} genutzte Adressen, ${res.unconfirmedSkipped} unbestätigt übersprungen")
+    }
+
+    /** Tageskurse ab dem ersten Ereignis (spätestens 2023) bis heute, plus aktueller Kurs. Überschreibt Beispielkurse. */
+    suspend fun syncPrices(http: Http): Int {
+        val source = BitstampPriceSource(http)
+        val first = dao.events().minOfOrNull { java.time.Instant.ofEpochMilli(it.timestampMs).atZone(java.time.ZoneOffset.UTC).toLocalDate() }
+        val from = listOfNotNull(first, LocalDate.of(2023, 1, 1)).min()
+        val today = LocalDate.now()
+        val closes = source.dailyClose(from, today)
+        val points = closes.map { (d, p) -> PricePointEntity(d.toString(), p.toPlainString(), "bitstamp-close") }.toMutableList()
+        runCatching { source.currentPrice() }.getOrNull()?.let { points += PricePointEntity(today.toString(), it.toPlainString(), "bitstamp-ticker") }
+        dao.upsertPrices(points)
+        return closes.size
+    }
+
+    suspend fun syncCoinbase(keyName: String, privateKeyPem: String, http: Http): ImportSummary {
+        val acc = Account("coinbase", "Coinbase", AccountType.EXCHANGE, "coinbase-api")
+        val res = CoinbaseClient(http, keyName, privateKeyPem).syncBtc(acc.id)
+        return store(acc, ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
+    }
+
+    suspend fun importCoinbaseCsv(csv: String): ImportSummary =
+        store(Account("coinbase", "Coinbase", AccountType.EXCHANGE, "coinbase-api"), CoinbaseCsvImporter("coinbase").import(csv))
+
+    suspend fun setReform2027(enabled: Boolean) = dao.upsertSettings(listOf(SettingEntity(KEY_REFORM, enabled.toString())))
+
+    suspend fun confirmLink(link: TransferLink) =
+        dao.upsertLinks(listOf(TransferLinkEntity(link.outEventId, link.inEventId, link.confidence, true)))
+
+    /**
+     * Legt eine watch-only Wallet per xpub/ypub/zpub an (BitBoxApp: Konto → Kontoinformationen → erweiterter öffentlicher Schlüssel).
+     * Danach "Synchronisieren" im Quellen-Screen.
+     */
+    suspend fun addXpubWallet(label: String, xpub: String, scriptType: ScriptType?): Account {
+        val key = xpub.trim()
+        val parsed = runCatching { ExtendedPublicKey.parse(key) }.getOrElse { throw IllegalArgumentException("Ungültiger Schlüssel: ${it.message}") }
+        val type = scriptType ?: parsed.defaultScriptType
+        val id = "xpub-" + java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            .take(4).joinToString("") { "%02x".format(it) }
+        val account = Account(id, label.trim().ifBlank { "BitBox" }, AccountType.WALLET, "xpub:${type.name}", key)
+        dao.upsertAccounts(listOf(account.toEntity()))
+        return account
+    }
+
+    suspend fun importWalletOfSatoshi(csv: String): ImportSummary =
+        importInto(Account("wos", "Wallet of Satoshi", AccountType.WALLET, "wos-csv"), WalletOfSatoshiCsvImporter("wos").import(csv))
+
+    /** STUB-Format, siehe PocketCsvImporter. */
+    suspend fun importPocket(csv: String): ImportSummary =
+        importInto(Account("pocket", "Pocket", AccountType.EXCHANGE, "pocket-csv"), PocketCsvImporter("pocket").import(csv))
+
+    private suspend fun importInto(account: Account, result: ImportResult): ImportSummary = store(account, result)
+
+    private suspend fun store(account: Account, result: ImportResult): ImportSummary {
+        if (dao.accounts().none { it.id == account.id }) dao.upsertAccounts(listOf(account.toEntity()))
+        val inserted = dao.insertEvents(result.events.map { it.toEntity() }).count { it != -1L }
+        val now = System.currentTimeMillis()
+        dao.insertRaw(result.rawRecords.map { (id, line) -> RawRecordEntity(id, account.id, account.source, line, now) })
+        // Transfer-Vorschläge über alle Konten neu berechnen
+        val existing = dao.links().map { TransferLink(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) }
+        val suggestions = TransferMatcher().suggest(dao.events().map { it.toModel() }, existing)
+        dao.insertLinks(suggestions.map { TransferLinkEntity(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) })
+        return ImportSummary(inserted, result.events.size - inserted, result.issues.map { "Zeile ${it.line}: ${it.message}" }, suggestions.size)
+    }
+
+    companion object {
+        const val KEY_REFORM = "reform2027"
+        const val KEY_SAMPLE = "containsSampleData"
+        const val KEY_ESPLORA = "esploraUrl"
+
+        fun scriptTypeOf(source: String): ScriptType? =
+            source.removePrefix("xpub:").let { s -> ScriptType.entries.firstOrNull { it.name == s } }
+    }
+}
+
+/** Prüft Format und Prüfsumme (Base58Check) eines xpub/ypub/zpub. */
+fun isPlausibleXpub(s: String) = ExtendedPublicKey.isValid(s)
+
+fun Account.toEntity() = AccountEntity(id, label, type.name, source, xpub)
+fun AccountEntity.toModel() = Account(id, label, AccountType.valueOf(type), source, xpub)
+
+fun TxEvent.toEntity() = TxEventEntity(
+    id = id, accountId = accountId, timestampMs = timestamp.toEpochMilli(), type = type.name, amountSats = amountSats,
+    eurValue = eurValue?.toPlainString(), feeSats = feeSats, feeEur = feeEur.toPlainString(), network = network.name,
+    txHash = txHash, externalId = externalId ?: id, note = note,
+)
+
+fun TxEventEntity.toModel() = TxEvent(
+    id = id, accountId = accountId, timestamp = Instant.ofEpochMilli(timestampMs), type = EventType.valueOf(type),
+    amountSats = amountSats, eurValue = eurValue?.let(::BigDecimal), feeSats = feeSats, feeEur = BigDecimal(feeEur),
+    network = Network.valueOf(network), txHash = txHash, externalId = externalId, note = note,
+)

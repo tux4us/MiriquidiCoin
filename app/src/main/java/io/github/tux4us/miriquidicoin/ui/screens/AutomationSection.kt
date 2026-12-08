@@ -1,0 +1,183 @@
+package io.github.tux4us.miriquidicoin.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.tux4us.miriquidicoin.data.settings.Settings
+import io.github.tux4us.miriquidicoin.ui.AppViewModel
+import io.github.tux4us.miriquidicoin.ui.components.Fmt
+import io.github.tux4us.miriquidicoin.ui.components.GlassCard
+import io.github.tux4us.miriquidicoin.ui.theme.MqColors
+import java.time.Instant
+
+@Composable
+private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = MqColors.Accent, checkedThumbColor = MqColors.Background))
+    }
+}
+
+/** Auswahl als Glas-Chips mit Beschriftung. */
+@Composable
+private fun Choice(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((value, label) in options) {
+            val active = value == selected
+            val shape = RoundedCornerShape(50)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) MqColors.Accent else MqColors.TextSecondary,
+                modifier = Modifier
+                    .clip(shape)
+                    .background(if (active) MqColors.Accent.copy(alpha = 0.18f) else MqColors.GlassFill)
+                    .border(1.dp, if (active) MqColors.Accent.copy(alpha = 0.6f) else MqColors.GlassBorder, shape)
+                    .clickable { onSelect(value) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+    }
+}
+
+private fun lastRun(ms: Long, result: String?) =
+    if (ms == 0L) "Noch nicht gelaufen" else "Zuletzt ${Fmt.dateTime(Instant.ofEpochMilli(ms))}: ${result ?: ""}"
+
+@Composable
+fun SecurityCard(s: Settings, vm: AppViewModel) {
+    GlassCard {
+        SwitchRow("App-Sperre", "Fingerabdruck, Gesicht oder Geräte-PIN beim Öffnen und nach 60 s im Hintergrund", s.lockEnabled, vm::setLock)
+        Spacer(Modifier.height(10.dp))
+        SwitchRow("Bildschirmschutz", "Keine Screenshots, keine Vorschau in der App-Übersicht", s.secureScreen, vm::setSecureScreen)
+    }
+}
+
+@Composable
+fun BackgroundSyncCard(s: Settings, vm: AppViewModel) {
+    GlassCard {
+        SwitchRow("Hintergrund-Sync", "Kurse, Wallets (zpub) und Coinbase aller Profile automatisch abgleichen", s.bgSyncEnabled) {
+            vm.setBgSync(it, s.bgSyncWifiOnly, s.bgSyncIntervalHours)
+        }
+        if (s.bgSyncEnabled) {
+            Spacer(Modifier.height(10.dp))
+            SwitchRow("Nur im WLAN", null, s.bgSyncWifiOnly) { vm.setBgSync(true, it, s.bgSyncIntervalHours) }
+            Spacer(Modifier.height(8.dp))
+            Choice(listOf(6 to "alle 6 Stunden", 24 to "täglich", 168 to "wöchentlich"), s.bgSyncIntervalHours) { vm.setBgSync(true, s.bgSyncWifiOnly, it) }
+        }
+        HorizontalDivider(color = MqColors.GlassBorder, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        Text(lastRun(s.lastBgSyncMs, s.lastBgSyncResult), style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary)
+        TextButton(onClick = vm::syncAllNow) { Text("Jetzt synchronisieren", color = MqColors.Accent) }
+    }
+}
+
+@Composable
+fun AutoBackupCard(s: Settings, vm: AppViewModel) {
+    var askPassword by remember { mutableStateOf(false) }
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) vm.setAutoBackupFolder(uri)
+    }
+    GlassCard {
+        SwitchRow("Automatisches Backup", "Verschlüsselte .mqcbak-Datei je Profil in einen Ordner deiner Wahl, z. B. einen Nextcloud-Ordner", s.autoBackupEnabled) { on ->
+            if (on) askPassword = true else vm.setAutoBackup(false, null, s.autoBackupIntervalDays)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Ordner: " + (s.autoBackupTreeUri?.let { Uri.decode(it).substringAfterLast(':').ifBlank { "gewählt" } } ?: "noch keiner"),
+            style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+        )
+        TextButton(onClick = { folderLauncher.launch(null) }) { Text("Ordner wählen", color = MqColors.Accent) }
+        if (s.autoBackupEnabled) {
+            Choice(listOf(1 to "täglich", 7 to "wöchentlich", 30 to "monatlich"), s.autoBackupIntervalDays) { vm.setAutoBackup(true, null, it) }
+            Text("Es bleiben die letzten ${s.autoBackupKeep} Sicherungen je Profil erhalten.", style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary)
+        }
+        HorizontalDivider(color = MqColors.GlassBorder, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        Text(lastRun(s.lastAutoBackupMs, s.lastAutoBackupResult), style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary)
+        if (s.autoBackupTreeUri != null && s.autoBackupEnabled) TextButton(onClick = vm::backupNow) { Text("Jetzt sichern", color = MqColors.Accent) }
+    }
+
+    if (askPassword) {
+        var pw by remember { mutableStateOf("") }
+        var pw2 by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { askPassword = false },
+            title = { Text("Passwort für automatische Backups") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(pw, { pw = it }, label = { Text("Passwort") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    OutlinedTextField(pw2, { pw2 = it }, label = { Text("Wiederholen") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    Text(
+                        "Mindestens 10 Zeichen. Das Passwort wird im Android Keystore verschlüsselt gespeichert, damit Backups ohne Eingabe laufen. Notiere es dir: Ohne Passwort ist kein Wiederherstellen möglich.",
+                        style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pw.length >= 10 && pw == pw2, onClick = {
+                    vm.setAutoBackup(true, pw.toCharArray(), s.autoBackupIntervalDays); askPassword = false
+                }) { Text("Aktivieren") }
+            },
+            dismissButton = { TextButton(onClick = { askPassword = false }) { Text("Abbrechen") } },
+        )
+    }
+}
+
+@Composable
+fun TorCard(s: Settings, vm: AppViewModel) {
+    var port by remember(s.torSocksPort) { mutableStateOf(s.torSocksPort.toString()) }
+    GlassCard {
+        SwitchRow("Tor über Orbot", "Alle Abfragen (Esplora, Kurse, Coinbase) laufen über Tor. Orbot muss installiert sein und laufen.", s.torEnabled) {
+            vm.setTor(it, port.toIntOrNull() ?: 9050)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("SOCKS-Port") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(140.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { vm.setTor(s.torEnabled, port.toIntOrNull() ?: 9050) }) { Text("Speichern", color = MqColors.Accent) }
+        }
+        Text(
+            "Mit Tor kannst du unter Quellen auch eine .onion-Adresse deines eigenen mempool-Servers eintragen. Coinbase kann Tor-Verbindungen ablehnen.",
+            style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+        )
+        if (s.torEnabled) TextButton(onClick = { vm.testTor() }) { Text("Tor-Verbindung testen", color = MqColors.Accent) }
+    }
+}
+
