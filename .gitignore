@@ -11,7 +11,3 @@
 *.jks
 *.keystore
 keystore.properties
-/app/build
-/core/build
-*apk
-*aab
