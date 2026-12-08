@@ -46,6 +46,9 @@ data class LoadedState(
     val typeOverrides: Map<String, EventType>,
     val esploraUrl: String,
     val coinbaseKeyName: String?,
+    /** Lokale ID des Profils, das auf diesem Gerät "Ich" ist (gerätelokal, nie synchronisiert). */
+    val meProfileId: String?,
+    val cloudConfigured: Boolean,
 ) {
     fun accountLabel(id: String) = accounts.firstOrNull { it.id == id }?.label ?: id
     val linkedEventIds: Set<String> = links.flatMap { listOf(it.outEventId, it.inEventId) }.toSet()
@@ -72,7 +75,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Nach Rückkehr in die App neu laden, wenn der Hintergrund-Sync inzwischen Daten geholt hat. */
     fun onResume() {
         container.settings.refresh()
-        if (container.settings.current.lastBgSyncMs > lastLoadMs) reload()
+        val s = container.settings.current
+        if (s.lastBgSyncMs > lastLoadMs || s.lastCloudSyncMs > lastLoadMs) reload()
     }
 
     /** Laufender Sync/Export: Text für die Fortschrittsanzeige, null = nichts läuft. */
@@ -122,6 +126,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             typeOverrides = data.typeOverrides,
             esploraUrl = data.esploraUrl,
             coinbaseKeyName = container.keys.getSecret(cbKeyName(profile.id)),
+            meProfileId = container.profiles.meId(),
+            cloudConfigured = container.cloud.isConfigured(),
         )
     }
 
@@ -134,6 +140,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun switchProfile(id: String) { container.profiles.setCurrent(id); reload() }
+
+    /** Markiert ein Profil als "Ich" – nur auf diesem Gerät. */
+    fun setMe(id: String) { container.profiles.setMe(id); reload() }
+
+    fun renameProfile(id: String, name: String) { container.profiles.rename(id, name); reload() }
 
     fun addProfile(name: String) {
         val p = container.profiles.add(name)
@@ -307,10 +318,79 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun importBackup(uri: Uri, password: CharArray, mode: ImportMode) = viewModelScope.launch {
         runCatching { container.backup.import(container.database().dao(), uri, password, mode) }
-            .onSuccess { _messages.value = "Backup von Profil „$it“ eingespielt"; reload() }
+            .onSuccess {
+                // Verbundenes Profil: Backup darf nichts auf anderen Geräten löschen; Nextcloud-Stand hat beim nächsten Sync Vorrang
+                withContext(Dispatchers.IO) { container.cloud.resetAfterRestore(container.profiles.current()) }
+                _messages.value = "Backup von Profil „$it“ eingespielt"; reload()
+            }
             .onFailure { _messages.value = "Import fehlgeschlagen: ${it.message}" }
         password.fill(' ')
     }
+
+    // ---- Nextcloud-Synchronisation ----
+
+    /** Ergebnis der Suche nach Nextcloud-Profilen (null = keine Suche aktiv). */
+    private val _discovered = MutableStateFlow<List<io.github.tux4us.miriquidicoin.data.cloud.DiscoveredProfile>?>(null)
+    val discovered: StateFlow<List<io.github.tux4us.miriquidicoin.data.cloud.DiscoveredProfile>?> = _discovered.asStateFlow()
+
+    fun configureCloud(server: String, login: String, appPassword: String, folder: String) = runBusy("Nextcloud-Anmeldung") {
+        container.cloud.configure(server, login, appPassword, folder).also {
+            io.github.tux4us.miriquidicoin.work.Scheduler.apply(getApplication(), container.settings.current)
+        }
+    }
+
+    fun forgetCloud() = runBusy("Nextcloud trennen") {
+        container.cloud.forget()
+        io.github.tux4us.miriquidicoin.work.Scheduler.apply(getApplication(), container.settings.current)
+        "Nextcloud-Zugang auf diesem Gerät entfernt. Daten auf der Nextcloud bleiben erhalten."
+    }
+
+    /** Aktuelles Profil erstmals hochladen. */
+    fun enableCloud(displayName: String, password: CharArray) = runBusy("Profil hochladen") {
+        try {
+            val r = container.cloud.enable(container.profiles.current(), displayName, password)
+            "Profil verbunden: ${r.summary()}"
+        } finally { password.fill(' ') }
+    }
+
+    fun discoverCloud(password: CharArray) = runBusy("Nextcloud durchsuchen") {
+        try {
+            val (found, total) = container.cloud.discover(password)
+            _discovered.value = found
+            when {
+                total == 0 -> "Keine weiteren Profile auf der Nextcloud gefunden"
+                found.isEmpty() -> "$total Profile gefunden, aber keines lässt sich mit diesem Passwort öffnen"
+                else -> "${found.size} von $total Profilen mit diesem Passwort geöffnet"
+            }
+        } finally { password.fill(' ') }
+    }
+
+    fun clearDiscovered() { _discovered.value = null }
+
+    /** @param targetProfileId null = als neues Profil anlegen, sonst mit vorhandenem lokalen Profil zusammenführen. */
+    fun joinCloud(syncId: String, password: CharArray, targetProfileId: String?) = runBusy("Profil verbinden") {
+        try {
+            val (p, r) = container.cloud.join(syncId, password, targetProfileId)
+            _discovered.value = null
+            container.profiles.setCurrent(p.id)
+            "„${p.name}“ verbunden: ${r.summary()}"
+        } finally { password.fill(' ') }
+    }
+
+    fun disconnectCloud() = runBusy("Verbindung trennen") {
+        container.cloud.disconnect(container.profiles.current())
+        "Profil auf diesem Gerät von der Nextcloud getrennt. Lokale Daten bleiben."
+    }
+
+    fun cloudSyncNow() = runBusy("Nextcloud-Sync") {
+        val (log, _) = container.cloud.syncAll()
+        val text = log.joinToString("; ").ifBlank { "Kein Profil verbunden" }
+        container.settings.update { it.copy(lastCloudSyncMs = System.currentTimeMillis(), lastCloudSyncResult = text.take(500)) }
+        text
+    }
+
+    fun setCloudAuto(enabled: Boolean, wifiOnly: Boolean, hours: Int) =
+        applySettings { it.copy(cloudAutoEnabled = enabled, cloudWifiOnly = wifiOnly, cloudIntervalHours = hours) }
 
     fun exportTaxCsv(uri: Uri, year: Int) = viewModelScope.launch {
         val report = (state.value as? UiState.Ready)?.data?.reports?.get(year) ?: return@launch

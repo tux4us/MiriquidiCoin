@@ -56,6 +56,35 @@ abstract class TrackerDao {
         upsertSettings(snapshot.settings)
     }
 
+    // ---- Nextcloud-Synchronisation (blockierend, nur im Hintergrund-Thread aufrufen) ----
+
+    @Query("SELECT * FROM account") abstract fun accountsBlocking(): List<AccountEntity>
+    @Query("SELECT * FROM tx_event") abstract fun eventsBlocking(): List<TxEventEntity>
+    @Query("SELECT * FROM transfer_link") abstract fun linksBlocking(): List<TransferLinkEntity>
+    @Query("SELECT * FROM price_point") abstract fun pricesBlocking(): List<PricePointEntity>
+    @Query("SELECT * FROM raw_record") abstract fun rawRecordsBlocking(): List<RawRecordEntity>
+    @Query("SELECT * FROM user_override") abstract fun overridesBlocking(): List<UserOverrideEntity>
+    @Query("SELECT * FROM setting") abstract fun settingsBlocking(): List<SettingEntity>
+    @Query("SELECT * FROM sync_meta") abstract fun syncMeta(): List<SyncMetaEntity>
+    @Query("SELECT id FROM tx_event WHERE externalId = :externalId") abstract fun eventIdByExternalId(externalId: String): String?
+
+    @Upsert abstract fun upsertSyncMeta(items: List<SyncMetaEntity>)
+    @Query("DELETE FROM sync_meta") abstract fun clearSyncMeta()
+    @Upsert abstract fun upsertAccountBlocking(item: AccountEntity)
+    @Upsert abstract fun upsertEventBlocking(item: TxEventEntity)
+    @Upsert abstract fun upsertLinkBlocking(item: TransferLinkEntity)
+    @Upsert abstract fun upsertPriceBlocking(item: PricePointEntity)
+    @Upsert abstract fun upsertRawBlocking(item: RawRecordEntity)
+    @Upsert abstract fun upsertOverrideBlocking(item: UserOverrideEntity)
+    @Upsert abstract fun upsertSettingBlocking(item: SettingEntity)
+    @Query("DELETE FROM account WHERE id = :id") abstract fun deleteAccount(id: String)
+    @Query("DELETE FROM tx_event WHERE id = :id") abstract fun deleteEvent(id: String)
+    @Query("DELETE FROM transfer_link WHERE outEventId = :outId AND inEventId = :inId") abstract fun deleteLink(outId: String, inId: String)
+    @Query("DELETE FROM price_point WHERE date = :date") abstract fun deletePrice(date: String)
+    @Query("DELETE FROM raw_record WHERE id = :id") abstract fun deleteRaw(id: String)
+    @Query("DELETE FROM user_override WHERE id = :id") abstract fun deleteOverride(id: String)
+    @Query("DELETE FROM setting WHERE `key` = :key") abstract fun deleteSetting(key: String)
+
     open suspend fun snapshot() = DbSnapshot(accounts(), events(), links(), prices(), rawRecords(), overrides(), settings())
 }
 

@@ -57,6 +57,7 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<PendingBackup?>(null) }
     var showAddProfile by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupArchive.MIME_TYPE)) { uri ->
         if (uri != null) pending = PendingBackup.Export(uri)
@@ -75,11 +76,20 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = p.id == data.profile.id, onClick = { vm.switchProfile(p.id) })
                         Text(p.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        if (p.id == data.meProfileId) { Pill("Ich", MqColors.Accent); Spacer(Modifier.width(6.dp)) }
+                        if (p.syncId != null) { Pill("Nextcloud", MqColors.TextSecondary); Spacer(Modifier.width(6.dp)) }
                         if (p.withSampleData) Pill("Beispiel", MqColors.Taxable)
                     }
                 }
-                TextButton(onClick = { showAddProfile = true }) { Text("Profil hinzufügen", color = MqColors.Accent) }
-                Text("Jedes Profil hat eine eigene verschlüsselte Datenbank.", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
+                Row {
+                    TextButton(onClick = { showAddProfile = true }) { Text("Profil hinzufügen", color = MqColors.Accent) }
+                    TextButton(onClick = { showRename = true }) { Text("Umbenennen", color = MqColors.Accent) }
+                    if (data.profile.id != data.meProfileId) TextButton(onClick = { vm.setMe(data.profile.id) }) { Text("Das bin ich", color = MqColors.Accent) }
+                }
+                Text(
+                    "Jedes Profil hat eine eigene verschlüsselte Datenbank. „Ich“ gilt nur auf diesem Gerät: Auf dem Telefon der anderen Person ist ihr eigenes Profil „Ich“.",
+                    style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary,
+                )
             }
         }
 
@@ -109,6 +119,9 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                 }
             }
         }
+
+        item { SectionTitle("Synchronisation") }
+        item { NextcloudCard(data, settings, vm) }
 
         item { SectionTitle("Sicherheit") }
         item { SecurityCard(settings, vm) }
@@ -145,7 +158,7 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
             GlassCard {
                 Text("Wer sieht was", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Alle Daten bleiben verschlüsselt auf diesem Gerät. Kein Konto, kein Tracking. Netzwerk nur für Syncs: der Esplora-Server sieht einzelne Adressen (nicht die zpub), Coinbase deinen Read-only-Schlüssel, Bitstamp nur Datumsabfragen. Mit Tor sieht keiner davon deine IP-Adresse.",
+                    "Alle Daten bleiben verschlüsselt auf diesem Gerät, außer du schaltest die Nextcloud-Synchronisation ein (dann nur Ende-zu-Ende-verschlüsselt). Kein Konto, kein Tracking. Netzwerk nur für Syncs: der Esplora-Server sieht einzelne Adressen (nicht die zpub), Coinbase deinen Read-only-Schlüssel, Bitstamp nur Datumsabfragen. Mit Tor sieht keiner davon deine IP-Adresse.",
                     style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -165,6 +178,22 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                 }
                 pending = null
             },
+        )
+    }
+
+    if (showRename) {
+        var name by remember { mutableStateOf(data.profile.name) }
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("Profil umbenennen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
+                    Text("Der Name gilt nur auf diesem Gerät.", style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary)
+                }
+            },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.renameProfile(data.profile.id, name); showRename = false }) { Text("Speichern") } },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Abbrechen") } },
         )
     }
 

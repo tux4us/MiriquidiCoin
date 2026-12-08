@@ -25,6 +25,8 @@ class AppContainer(private val app: Application) {
     val keys = KeyManager(app)
     val backup = BackupManager(app)
     val settings = io.github.tux4us.miriquidicoin.data.settings.AppSettings(app)
+    /** Nextcloud-Synchronisation (Ende-zu-Ende-verschlüsselt, je Profil). */
+    val cloud by lazy { io.github.tux4us.miriquidicoin.data.cloud.CloudSyncManager(app, this) }
 
     /** Einziger Weg ins Netz (Sync, Kurse). Mit Tor-Einstellung über den SOCKS-Proxy von Orbot. */
     val http: io.github.tux4us.miriquidicoin.core.net.Http
@@ -63,5 +65,5 @@ class AppContainer(private val app: Application) {
 
 object BuildInfo {
     // Bewusst ohne BuildConfig (in AGP 9 standardmäßig aus). Bei Release mit versionName abgleichen.
-    const val VERSION_NAME = "0.1.0"
+    const val VERSION_NAME = "0.2.0"
 }

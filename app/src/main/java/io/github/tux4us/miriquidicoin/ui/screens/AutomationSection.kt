@@ -43,7 +43,7 @@ import io.github.tux4us.miriquidicoin.ui.theme.MqColors
 import java.time.Instant
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -56,7 +56,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
 
 /** Auswahl als Glas-Chips mit Beschriftung. */
 @Composable
-private fun Choice(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun Choice(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((value, label) in options) {
             val active = value == selected
@@ -76,7 +76,7 @@ private fun Choice(options: List<Pair<Int, String>>, selected: Int, onSelect: (I
     }
 }
 
-private fun lastRun(ms: Long, result: String?) =
+internal fun lastRun(ms: Long, result: String?) =
     if (ms == 0L) "Noch nicht gelaufen" else "Zuletzt ${Fmt.dateTime(Instant.ofEpochMilli(ms))}: ${result ?: ""}"
 
 @Composable

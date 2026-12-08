@@ -1,6 +1,7 @@
 package io.github.tux4us.miriquidicoin.data.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -9,16 +10,18 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 @Database(
     entities = [
         AccountEntity::class, TxEventEntity::class, TransferLinkEntity::class, PricePointEntity::class,
-        RawRecordEntity::class, UserOverrideEntity::class, SettingEntity::class,
+        RawRecordEntity::class, UserOverrideEntity::class, SettingEntity::class, SyncMetaEntity::class,
     ],
     version = AppDatabase.SCHEMA_VERSION,
     exportSchema = true,
+    // 1 → 2: Tabelle sync_meta für die Nextcloud-Synchronisation (nur neue Tabelle, daher automatisch)
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): TrackerDao
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
 
         @Volatile private var libraryLoaded = false
 

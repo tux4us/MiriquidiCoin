@@ -83,3 +83,17 @@ data class SettingEntity(
     @PrimaryKey val key: String,
     val value: String,
 )
+
+/**
+ * Sync-Metadaten je Zeile (seit Schema 2): Versionsstempel (HLC), Tombstone und Fingerabdruck des Inhalts.
+ * Gerätelokal, nicht im Backup. Damit erkennt die Nextcloud-Synchronisation Änderungen, ohne dass jeder
+ * Schreibzugriff der App angepasst werden muss.
+ */
+@Entity(tableName = "sync_meta", primaryKeys = ["tbl", "rowKey"])
+data class SyncMetaEntity(
+    val tbl: String,
+    val rowKey: String,
+    val hlc: String,
+    val deleted: Boolean,
+    val hash: String,
+)

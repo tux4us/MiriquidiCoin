@@ -22,6 +22,16 @@ data class Settings(
     val lastBgSyncResult: String? = null,
     val lastAutoBackupMs: Long = 0,
     val lastAutoBackupResult: String? = null,
+    // Nextcloud-Synchronisation (Zugangsdaten ohne Passwort; das App-Passwort liegt Keystore-verschlüsselt im KeyManager)
+    val cloudServer: String? = null,
+    val cloudLogin: String? = null,
+    val cloudUserId: String? = null,
+    val cloudFolder: String = "MiriquidiCoin",
+    val cloudAutoEnabled: Boolean = false,
+    val cloudWifiOnly: Boolean = true,
+    val cloudIntervalHours: Int = 6,
+    val lastCloudSyncMs: Long = 0,
+    val lastCloudSyncResult: String? = null,
 )
 
 class AppSettings(context: Context) {
@@ -46,8 +56,18 @@ class AppSettings(context: Context) {
         lastBgSyncResult = prefs.getString("lastSyncResult", null),
         lastAutoBackupMs = prefs.getLong("lastBackupMs", 0),
         lastAutoBackupResult = prefs.getString("lastBackupResult", null),
+        cloudServer = prefs.getString("cloudServer", null),
+        cloudLogin = prefs.getString("cloudLogin", null),
+        cloudUserId = prefs.getString("cloudUserId", null),
+        cloudFolder = prefs.getString("cloudFolder", null) ?: "MiriquidiCoin",
+        cloudAutoEnabled = prefs.getBoolean("cloudAuto", false),
+        cloudWifiOnly = prefs.getBoolean("cloudWifi", true),
+        cloudIntervalHours = prefs.getInt("cloudHours", 6),
+        lastCloudSyncMs = prefs.getLong("lastCloudMs", 0),
+        lastCloudSyncResult = prefs.getString("lastCloudResult", null),
     )
 
+    @Synchronized
     fun update(change: (Settings) -> Settings) {
         val s = change(current)
         prefs.edit()
@@ -66,6 +86,15 @@ class AppSettings(context: Context) {
             .putString("lastSyncResult", s.lastBgSyncResult)
             .putLong("lastBackupMs", s.lastAutoBackupMs)
             .putString("lastBackupResult", s.lastAutoBackupResult)
+            .putString("cloudServer", s.cloudServer)
+            .putString("cloudLogin", s.cloudLogin)
+            .putString("cloudUserId", s.cloudUserId)
+            .putString("cloudFolder", s.cloudFolder)
+            .putBoolean("cloudAuto", s.cloudAutoEnabled)
+            .putBoolean("cloudWifi", s.cloudWifiOnly)
+            .putInt("cloudHours", s.cloudIntervalHours)
+            .putLong("lastCloudMs", s.lastCloudSyncMs)
+            .putString("lastCloudResult", s.lastCloudSyncResult)
             .apply()
         _flow.value = s
     }

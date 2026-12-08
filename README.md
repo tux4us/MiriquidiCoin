@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.1.0 (in Entwicklung)
+- **Version:** 0.2.0 (in Entwicklung)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later
@@ -37,6 +37,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 
 **Sicherheit und Komfort**
 - Getrennte Profile für mehrere Personen, jedes mit eigener verschlüsselter Datenbank
+- Nextcloud-Synchronisation der Profile zwischen Geräten, Ende-zu-Ende-verschlüsselt (siehe unten)
 - Backup als passwortverschlüsselte Datei (`.mqcbak`, Argon2id + AES-256-GCM), manuell oder automatisch in einen Ordner deiner Wahl (z. B. Nextcloud)
 - Hintergrund-Sync (optional, auf Wunsch nur im WLAN)
 - App-Sperre per Fingerabdruck, Gesicht oder Geräte-PIN; Bildschirmschutz gegen Screenshots
@@ -55,6 +56,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 | Esplora-Server (mempool.space oder eigener) | einzelne abgeleitete Adressen, deine IP-Adresse | die zpub |
 | Bitstamp | Datumsbereiche für Kurse, deine IP-Adresse | Adressen, Bestände |
 | Coinbase | deinen Read-only-Schlüssel (kennt deine Daten ohnehin) | andere Wallets |
+| Deine Nextcloud (nur wenn Sync eingeschaltet) | Anzahl der Profile und Geräte (zufällige IDs), Dateigrößen, Zeitpunkte der Syncs | Namen, Beträge, Adressen, xpubs, Transaktionen |
 
 Mit Tor sieht keiner dieser Dienste deine IP-Adresse. Für die meiste Privatsphäre trägst du einen eigenen mempool-Server ein.
 Die App ist rein watch-only: Sie kennt keine privaten Schlüssel oder Seeds und kann kein Geld bewegen.
@@ -70,13 +72,59 @@ core/   Reines Kotlin ohne Android, vollständig mit JUnit testbar
   bitcoin/   Base58Check, Bech32/Bech32m, xpub-Ableitung (P2WPKH, P2SH-P2WPKH, P2PKH, P2TR)
   sync/      Esplora-Wallet-Sync, Bitstamp-Kurse, Coinbase-API (JWT ES256)
   backup/    Backup-Verschlüsselung und -Archiv
+  cloud/     Nextcloud-Sync: WebDAV-Client, Ende-zu-Ende-Verschlüsselung, zeilenweises Zusammenführen (HLC, Tombstones)
 app/    Android (Kotlin, Jetpack Compose, Material 3)
-  data/      Room + SQLCipher, Keystore, Profile, Backup, Repository
+  data/      Room + SQLCipher, Keystore, Profile, Backup, Repository, Nextcloud-Sync (cloud/)
   ui/        Theme, Screens (Portfolio, Transaktionen, G/V, Steuer, Mehr, Quellen)
   work/      Hintergrund-Sync und automatisches Backup (WorkManager)
   report/    PDF-Report
   security/  App-Sperre
 ```
+
+## Nextcloud-Synchronisation
+
+Profile lassen sich über die eigene Nextcloud zwischen mehreren Geräten abgleichen, z. B. im Haushalt. Es gibt keinen
+MiriquidiCoin-Server; die App spricht direkt per WebDAV mit deiner Nextcloud.
+
+**Sicherheit**
+- Ende-zu-Ende-verschlüsselt: Jedes Profil hat ein eigenes Sync-Passwort. Daraus entsteht per Argon2id ein Schlüssel,
+  mit dem alle Dateien vor dem Upload mit AES-256-GCM verschlüsselt werden. Die Nextcloud sieht nur Chiffrat und zufällige IDs.
+- Anmeldung mit einem Nextcloud-**App-Passwort** (Persönliche Einstellungen → Sicherheit), nie mit dem Login-Passwort.
+  App-Passwort und Sync-Schlüssel liegen Keystore-verschlüsselt auf dem Gerät.
+- Nicht synchronisiert werden: Coinbase-API-Schlüssel, die Markierung „Beispieldaten“ und welches Profil „Ich“ ist.
+
+**„Ich“ und mehrere Personen**
+
+„Ich“ ist keine Eigenschaft eines Profils, sondern eine Einstellung des Geräts. Jedes Profil hat eine zufällige,
+weltweit eindeutige Sync-ID; synchronisiert wird über diese ID. Name und „Ich“-Markierung bleiben lokal.
+
+| | Gerät 1 (Anna) | Gerät 2 (Ben) |
+|---|---|---|
+| Profil Anna (Sync-ID 7f3a…) | „Ich“ | „Anna“ |
+| Profil Ben (Sync-ID c21e…) | „Ben“ | „Ich“ |
+
+So einrichten:
+1. Eine Person legt in Nextcloud einen Ordner an (z. B. `MiriquidiCoin`) und teilt ihn mit der anderen Person mit Bearbeitungsrecht.
+2. Auf jedem Gerät: **Mehr → Synchronisation**, eigene Nextcloud-Adresse, eigenen Benutzernamen, App-Passwort und den geteilten Ordner eintragen.
+3. Gerät 1: Annas Profil wählen → **Profil hochladen**, Name „Anna“, Sync-Passwort festlegen. Gerät 2 macht dasselbe mit Bens Profil.
+4. Gerät 1: **Profil von der Nextcloud holen**, Bens Sync-Passwort eingeben, „Ben“ wählen und als neues Profil anlegen
+   oder mit dem schon vorhandenen lokalen Profil „Ben“ zusammenführen. Gerät 2 entsprechend mit Annas Profil.
+5. Mit **Das bin ich** markiert jedes Gerät sein eigenes Profil.
+
+Wer das Sync-Passwort eines Profils kennt, kann es lesen und ändern. Gleiches Passwort für beide Profile ist bequem;
+getrennte Passwörter halten die Profile getrennt (z. B. wenn Ben Annas Daten nicht sehen soll).
+
+**Gleichzeitige Änderungen**
+
+Jedes Gerät schreibt nur seine eigene Datei `<Sync-ID>/state-<Geräte-ID>.mqcs` mit dem kompletten Stand des Profils;
+es gibt daher keine Schreibkonflikte auf der Nextcloud. Beim Abgleich wird zeilenweise zusammengeführt: Jede Zeile
+(Ereignis, Konto, Korrektur, Kurs, Einstellung) trägt einen Zeitstempel (Hybrid Logical Clock); die neuere Änderung
+gewinnt, Löschungen werden als Tombstones weitergegeben. Neue Einträge auf zwei Geräten gehen nie verloren. Nur wenn
+derselbe Eintrag auf zwei Geräten unterschiedlich geändert wurde, gewinnt die zuletzt synchronisierte Änderung.
+
+Grenzen: Ändert sich das Sync-Passwort, müssen sich alle Geräte neu verbinden (noch keine Funktion zum Ändern).
+Geht die Uhr eines Geräts stark vor, gewinnen dessen Änderungen. Selbstsignierte Zertifikate und `http://` werden nicht unterstützt.
+Wird ein Backup in ein verbundenes Profil eingespielt, hat beim nächsten Sync der Stand der Nextcloud Vorrang; es wird nichts auf anderen Geräten gelöscht.
 
 ## Bauen
 

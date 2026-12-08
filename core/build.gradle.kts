@@ -17,6 +17,8 @@ kotlin {
 dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bouncycastle.prov)
+    // WebDAV für die Nextcloud-Synchronisation (PROPFIND/MKCOL, die HttpURLConnection nicht kann)
+    implementation(libs.okhttp)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

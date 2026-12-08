@@ -55,6 +55,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             }
         }
         c.settings.update { it.copy(lastBgSyncMs = System.currentTimeMillis(), lastBgSyncResult = log.joinToString("; ").ifBlank { "nichts zu tun" }.take(500)) }
+        // Neu geholte Daten gleich an die anderen Geräte weitergeben
+        if (c.settings.current.cloudAutoEnabled && c.cloud.isConfigured()) Scheduler.cloudSyncNow(applicationContext)
         return if (failed && runAttemptCount < 2) Result.retry() else Result.success()
     }
 }
@@ -103,10 +105,28 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
     }
 }
 
+/**
+ * Nextcloud-Synchronisation aller verbundenen Profile (Ende-zu-Ende-verschlüsselt).
+ * Läuft periodisch, wenn eingeschaltet, und auf Anforderung.
+ */
+class CloudSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val c = (applicationContext as MiriquidiApp).container
+        c.settings.refresh()
+        if (!c.cloud.isConfigured()) return Result.success()
+        val (log, failed) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.cloud.syncAll() }
+        c.settings.update {
+            it.copy(lastCloudSyncMs = System.currentTimeMillis(), lastCloudSyncResult = log.joinToString("; ").ifBlank { "kein Profil verbunden" }.take(500))
+        }
+        return if (failed && runAttemptCount < 2) Result.retry() else Result.success()
+    }
+}
+
 /** Plant oder entfernt die periodischen Jobs entsprechend der Einstellungen. */
 object Scheduler {
     private const val SYNC = "mq-sync"
     private const val BACKUP = "mq-backup"
+    private const val CLOUD = "mq-cloud"
 
     fun apply(context: Context, s: Settings) {
         val wm = WorkManager.getInstance(context)
@@ -128,7 +148,22 @@ object Scheduler {
                     .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build(),
             )
         } else wm.cancelUniqueWork(BACKUP)
+
+        if (s.cloudAutoEnabled && s.cloudServer != null) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(if (s.cloudWifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true)
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                CLOUD, ExistingPeriodicWorkPolicy.UPDATE,
+                PeriodicWorkRequestBuilder<CloudSyncWorker>(s.cloudIntervalHours.toLong(), TimeUnit.HOURS).setConstraints(constraints).build(),
+            )
+        } else wm.cancelUniqueWork(CLOUD)
     }
+
+    fun cloudSyncNow(context: Context) = WorkManager.getInstance(context)
+        .enqueueUniqueWork("$CLOUD-now", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<CloudSyncWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
 
     fun syncNow(context: Context) = WorkManager.getInstance(context)
         .enqueueUniqueWork("$SYNC-now", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<SyncWorker>()
