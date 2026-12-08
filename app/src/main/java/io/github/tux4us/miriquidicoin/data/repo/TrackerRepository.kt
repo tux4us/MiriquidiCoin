@@ -104,9 +104,13 @@ class TrackerRepository(private val dao: TrackerDao) {
         val acc = dao.accounts().first { it.id == accountId }
         val xpub = acc.xpub ?: error("Kein xpub hinterlegt")
         val type = scriptTypeOf(acc.source)
-        val res = EsploraWalletSync(http, esploraUrl()).sync(accountId, xpub, type, onProgress)
-        return store(acc.toModel(), ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
-            .copy(info = "${res.usedAddresses} genutzte Adressen, ${res.unconfirmedSkipped} unbestätigt übersprungen")
+        val cacheKey = KEY_ESPLORA_COUNTS_PREFIX + accountId
+        val known = dao.setting(cacheKey)?.let { runCatching { countsJson.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
+        val res = EsploraWalletSync(http, esploraUrl()).sync(accountId, xpub, type, onProgress, known)
+        val summary = store(acc.toModel(), ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
+        // Erst nach erfolgreichem Speichern merken, welche Adressen schon vollständig geladen sind
+        dao.upsertSettings(listOf(SettingEntity(cacheKey, countsJson.encodeToString(res.txCounts))))
+        return summary.copy(info = "${res.usedAddresses} genutzte Adressen, ${res.fetchedAddresses} neu geladen, ${res.unconfirmedSkipped} unbestätigt übersprungen")
     }
 
     /** Tageskurse ab dem ersten Ereignis (spätestens 2023) bis heute, plus aktueller Kurs. Überschreibt Beispielkurse. */
@@ -130,6 +134,10 @@ class TrackerRepository(private val dao: TrackerDao) {
 
     suspend fun importCoinbaseCsv(csv: String): ImportSummary =
         store(Account("coinbase", "Coinbase", AccountType.EXCHANGE, "coinbase-api"), CoinbaseCsvImporter("coinbase").import(csv))
+
+    /** Quelle samt Transaktionen löschen. FIFO wird beim nächsten Laden ohnehin komplett neu berechnet. */
+    suspend fun deleteAccount(accountId: String): Int =
+        dao.deleteAccountCascade(accountId).also { dao.deleteSettingByKey(KEY_ESPLORA_COUNTS_PREFIX + accountId) }
 
     suspend fun setReform2027(enabled: Boolean) = dao.upsertSettings(listOf(SettingEntity(KEY_REFORM, enabled.toString())))
 
@@ -176,6 +184,9 @@ class TrackerRepository(private val dao: TrackerDao) {
         const val KEY_REFORM = "reform2027"
         const val KEY_SAMPLE = "containsSampleData"
         const val KEY_ESPLORA = "esploraUrl"
+        /** Gerätelokaler Cache (Adresse → Tx-Anzahl) je xpub-Konto; wird nicht synchronisiert. */
+        const val KEY_ESPLORA_COUNTS_PREFIX = "esploraCounts:"
+        private val countsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
         fun scriptTypeOf(source: String): ScriptType? =
             source.removePrefix("xpub:").let { s -> ScriptType.entries.firstOrNull { it.name == s } }

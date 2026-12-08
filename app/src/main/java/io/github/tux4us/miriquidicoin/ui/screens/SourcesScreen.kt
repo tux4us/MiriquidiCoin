@@ -68,6 +68,7 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
     var esplora by remember(data.esploraUrl) { mutableStateOf(data.esploraUrl) }
     var cbKeyName by remember { mutableStateOf("") }
     var cbPem by remember { mutableStateOf("") }
+    var deleteAcc by remember { mutableStateOf<io.github.tux4us.miriquidicoin.core.model.Account?>(null) }
 
     LazyColumn(contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -97,6 +98,7 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
                 } else if (acc.id == "coinbase" && data.coinbaseKeyName != null) {
                     TextButton(onClick = { vm.syncCoinbase() }) { Text("Synchronisieren (API)", color = MqColors.Accent) }
                 }
+                TextButton(onClick = { deleteAcc = acc }) { Text("Quelle löschen", color = MqColors.TextSecondary) }
             }
         }
 
@@ -240,5 +242,24 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    deleteAcc?.let { acc ->
+        val count = data.events.count { it.accountId == acc.id }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deleteAcc = null },
+            title = { Text("Quelle „${acc.label}“ löschen?") },
+            text = {
+                Text(
+                    "Gelöscht werden die Quelle und ihre $count Transaktionen samt Rohdaten, Korrekturen und Transfer-Verknüpfungen. " +
+                        "Gewinne, Verluste und Steuerreport werden danach neu berechnet. Ist das Profil mit der Nextcloud verbunden, " +
+                        "wird die Löschung beim nächsten Sync auf die anderen Geräte übertragen." +
+                        (if (acc.id == "coinbase") " Der Coinbase-API-Schlüssel wird ebenfalls gelöscht." else ""),
+                    style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.deleteAccount(acc.id); deleteAcc = null }) { Text("Löschen") } },
+            dismissButton = { TextButton(onClick = { deleteAcc = null }) { Text("Abbrechen") } },
+        )
     }
 }

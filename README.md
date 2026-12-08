@@ -150,6 +150,14 @@ Debug-APK von der Kommandozeile:
 Beim ersten Start legt die App ein Profil „Ich“ mit **Beispieldaten** an (die Kurse darin sind keine echten Kurse).
 Für eigene Daten unter **Mehr → Profil hinzufügen** ein leeres Profil anlegen und über **Portfolio → + Quelle** Wallets und Börsen einbinden.
 
+**Löschen**
+- Profil samt allen Werten: Profil unter **Mehr → Profile** auswählen → **Profil „…“ löschen**. Entfernt Datenbank, Schlüssel,
+  Coinbase-Schlüssel und Sync-Daten auf diesem Gerät, optional auch die Sync-Datei des Geräts auf der Nextcloud.
+  Das letzte verbliebene Profil lässt sich nicht löschen.
+- Beispielprofil: zuerst ein eigenes Profil anlegen, dann das Beispielprofil auswählen und wie oben löschen.
+- Einzelne Quelle: **Mehr → Quellen verwalten** → bei der Quelle **Quelle löschen**. Ihre Transaktionen, Rohdaten, Korrekturen
+  und Transfer-Verknüpfungen werden mitgelöscht, FIFO und Steuerreport neu berechnet. Bei verbundenen Profilen geht die Löschung per Sync an die anderen Geräte.
+
 ## Release-APK signieren
 
 Der Release-Keystore gehört **nicht** ins Repository (`*.jks`, `*.keystore` und `keystore.properties` stehen in `.gitignore`).
@@ -165,6 +173,7 @@ Der Release-Keystore gehört **nicht** ins Repository (`*.jks`, `*.keystore` und
 - Ein Abgang ohne Gegenstück in einem eigenen Konto gilt vorläufig als Veräußerung und landet in der Prüfliste.
 - Freigrenzen gelten für alle privaten Veräußerungsgeschäfte bzw. sonstigen Leistungen des Jahres, nicht nur für Bitcoin.
 - Die Spaltenformate der Pocket- und Coinbase-CSV sowie die Abbildung der Coinbase-API-Typen sind noch nicht mit echten Dateien geprüft.
+- Öffentliche Esplora-Server wie mempool.space begrenzen die Abfragen (HTTP 429). Die App fragt deshalb langsam ab, wiederholt mit Pause und lädt bei weiteren Syncs nur Adressen mit neuen Transaktionen. Der erste Sync einer Wallet kann einige Minuten dauern; ein eigener Esplora-Server (Quellen → Esplora-Server) umgeht die Begrenzung.
 - Nur Bitcoin, nur Privatvermögen. Kein DeFi, keine anderen Coins, kein gewerblicher Handel.
 
 ## Mitmachen

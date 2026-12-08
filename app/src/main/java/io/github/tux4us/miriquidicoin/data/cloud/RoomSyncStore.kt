@@ -67,7 +67,7 @@ class RoomSyncStore(private val db: AppDatabase) : LocalSyncStore {
         Table("user_override", UserOverrideEntity.serializer(), { it.id }, dao::overridesBlocking, dao::upsertOverrideBlocking, dao::deleteOverride),
         Table(
             "setting", SettingEntity.serializer(), { it.key }, dao::settingsBlocking, dao::upsertSettingBlocking, dao::deleteSetting,
-            include = { it.key !in LOCAL_SETTINGS },
+            include = { it.key !in LOCAL_SETTINGS && !it.key.startsWith(TrackerRepository.KEY_ESPLORA_COUNTS_PREFIX) },
         ),
     ).associateBy { it.name }
 

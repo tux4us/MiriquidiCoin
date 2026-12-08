@@ -80,6 +80,16 @@ class ProfileStore(context: Context) {
         update(id) { it.copy(syncId = syncId) }
     }
 
+    /** Entfernt das Profil aus der Liste (DB-Datei und Schlüssel löscht der Aufrufer). Das letzte Profil bleibt. */
+    @Synchronized
+    fun remove(id: String) {
+        val rest = all().filter { it.id != id }
+        check(rest.isNotEmpty()) { "Das letzte Profil kann nicht gelöscht werden. Lege zuerst ein neues Profil an." }
+        save(rest)
+        if (prefs.getString(KEY_CURRENT, null) == id) setCurrent((rest.firstOrNull { it.id == meId() } ?: rest.first()).id)
+        if (prefs.getString(KEY_ME, null) == id) setMe(null)
+    }
+
     private fun update(id: String, change: (Profile) -> Profile) = save(all().map { if (it.id == id) change(it) else it })
 
     private fun save(list: List<Profile>) =

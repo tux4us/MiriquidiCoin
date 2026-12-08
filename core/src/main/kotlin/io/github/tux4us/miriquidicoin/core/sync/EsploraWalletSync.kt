@@ -26,6 +26,10 @@ data class WalletSyncResult(
     val usedAddresses: Int,
     val unconfirmedSkipped: Int,
     val issues: List<String>,
+    /** Adresse → Anzahl Transaktionen (bestätigt) laut Server; beim nächsten Sync als [EsploraWalletSync.sync] knownTxCounts übergeben. */
+    val txCounts: Map<String, Int> = emptyMap(),
+    /** Anzahl der Adressen, deren Transaktionen neu geladen wurden. */
+    val fetchedAddresses: Int = 0,
 )
 
 /**
@@ -34,6 +38,9 @@ data class WalletSyncResult(
  * - Adressen werden lokal abgeleitet (Empfang m/0/i, Wechselgeld m/1/i) bis [gapLimit] ungenutzte Adressen in Folge.
  * - Die xpub selbst verlässt das Gerät nie; der Server sieht nur einzelne Adressen.
  * - Unbestätigte Transaktionen werden übersprungen und beim nächsten Sync erfasst.
+ * - Schonend für öffentliche Server: Anfragen nacheinander mit Pause, bei HTTP 429/5xx Wiederholung mit wachsender
+ *   Pause (Retry-After wird beachtet). Transaktionslisten werden nur für Adressen geladen, deren Anzahl sich seit dem
+ *   letzten erfolgreichen Sync geändert hat (knownTxCounts); bereits gespeicherte Ereignisse bleiben erhalten.
  *
  * Normalisierung je Transaktion (Wechselgeld ist kein Abgang):
  *  - keine eigenen Inputs → TRANSFER_IN über die Summe der eigenen Outputs
@@ -45,11 +52,16 @@ class EsploraWalletSync(
     private val http: Http,
     private val baseUrl: String = DEFAULT_ESPLORA,
     private val gapLimit: Int = 20,
-    private val requestDelayMs: Long = 150,
+    private val requestDelayMs: Long = 400,
+    private val maxRetries: Int = 4,
+    private val retryBaseMs: Long = 2_000,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun sync(accountId: String, xpub: String, scriptType: ScriptType? = null, onProgress: (String) -> Unit = {}): WalletSyncResult {
+    fun sync(
+        accountId: String, xpub: String, scriptType: ScriptType? = null, onProgress: (String) -> Unit = {},
+        knownTxCounts: Map<String, Int> = emptyMap(),
+    ): WalletSyncResult {
         val key = ExtendedPublicKey.parse(xpub)
         val type = scriptType ?: key.defaultScriptType
         val base = baseUrl.trimEnd('/')
@@ -57,6 +69,8 @@ class EsploraWalletSync(
         val txs = linkedMapOf<String, EsploraTx>()
         val issues = mutableListOf<String>()
         var used = 0
+        var fetched = 0
+        val counts = mutableMapOf<String, Int>()
 
         for (chain in 0..1) {
             val chainKey = key.child(chain)
@@ -65,13 +79,19 @@ class EsploraWalletSync(
             while (unusedInRow < gapLimit) {
                 val addr = chainKey.child(index).toAddress(type)
                 own += addr
+                onProgress("${if (chain == 0) "Empfang" else "Wechselgeld"} #$index prüfen")
                 val info = json.decodeFromString(EsploraAddress.serializer(), get("$base/address/$addr"))
-                if (info.chain_stats.tx_count + info.mempool_stats.tx_count == 0) {
+                val confirmed = info.chain_stats.tx_count
+                if (confirmed + info.mempool_stats.tx_count == 0) {
                     unusedInRow++
                 } else {
                     unusedInRow = 0; used++
-                    onProgress("${if (chain == 0) "Empfang" else "Wechselgeld"} #$index: ${info.chain_stats.tx_count} Tx")
-                    fetchAllTxs(base, addr).forEach { txs[it.txid] = it }
+                    counts[addr] = confirmed
+                    if (confirmed > 0 && knownTxCounts[addr] != confirmed) {
+                        onProgress("${if (chain == 0) "Empfang" else "Wechselgeld"} #$index: $confirmed Tx laden")
+                        fetchAllTxs(base, addr).forEach { txs[it.txid] = it }
+                        fetched++
+                    }
                 }
                 index++
             }
@@ -89,7 +109,7 @@ class EsploraWalletSync(
             events += ev
             raw[ev.id] = json.encodeToString(EsploraTx.serializer(), tx)
         }
-        return WalletSyncResult(events.sortedBy { it.timestamp }, raw, used, unconfirmed, issues)
+        return WalletSyncResult(events.sortedBy { it.timestamp }, raw, used, unconfirmed, issues, counts, fetched)
     }
 
     private fun fetchAllTxs(base: String, addr: String): List<EsploraTx> {
@@ -104,9 +124,29 @@ class EsploraWalletSync(
         return all
     }
 
+    /**
+     * GET mit Wiederholung: Öffentliche Server wie mempool.space begrenzen die Abfragen je IP (HTTP 429) und antworten
+     * gelegentlich mit 5xx oder brechen ab. Dann bis zu [maxRetries]-mal mit wachsender Pause erneut versuchen.
+     */
     private fun get(url: String): String {
-        if (requestDelayMs > 0) Thread.sleep(requestDelayMs)
-        return http.get(url, emptyMap())
+        var attempt = 0
+        while (true) {
+            if (requestDelayMs > 0) Thread.sleep(requestDelayMs)
+            try {
+                return http.get(url, emptyMap())
+            } catch (e: java.io.IOException) {
+                val he = e as? io.github.tux4us.miriquidicoin.core.net.HttpException
+                val code = he?.code
+                val retryable = code == null || code == 429 || code >= 500
+                if (!retryable || attempt >= maxRetries) {
+                    throw if (code == 429) java.io.IOException("Der Server begrenzt die Abfragen (HTTP 429). In einigen Minuten erneut versuchen; bereits Geladenes bleibt erhalten. Dauerhaft hilft ein eigener Esplora-Server.", e) else e
+                }
+                // Retry-After beachten (höchstens 2 Minuten), sonst 2 s, 4 s, 8 s, 16 s
+                val wait = he?.retryAfterSec?.let { minOf(it, 120) * 1000 } ?: (retryBaseMs shl attempt)
+                Thread.sleep(wait)
+                attempt++
+            }
+        }
     }
 
     companion object {

@@ -58,6 +58,23 @@ class AppContainer(private val app: Application) {
         return openDb!!
     }
 
+    /**
+     * Profil endgültig löschen: Datenbankdatei, DB-Schlüssel, Coinbase-Schlüssel, Sync-Schlüssel und Checkpoint,
+     * optional die Sync-Datei dieses Geräts auf der Nextcloud. Blockierend (Netz), im Hintergrund aufrufen.
+     * @return Hinweis, falls die Nextcloud-Datei nicht gelöscht werden konnte
+     */
+    @Synchronized
+    fun deleteProfile(profile: Profile, removeRemoteState: Boolean): String? {
+        profiles.remove(profile.id) // wirft, wenn es das letzte Profil ist – dann bleibt alles unverändert
+        if (openProfileId == profile.id) { openDb?.close(); openDb = null; openProfileId = null }
+        val issue = cloud.forgetProfile(profile, removeRemoteState)
+        app.deleteDatabase(AppDatabase.fileName(profile.id))
+        keys.deletePassphrase(profile.id)
+        keys.putSecret("coinbase_key_${profile.id}", null)
+        keys.putSecret("coinbase_pem_${profile.id}", null)
+        return issue
+    }
+
     fun repository(): TrackerRepository = TrackerRepository(database().dao())
 
     val appVersion: String = BuildInfo.VERSION_NAME

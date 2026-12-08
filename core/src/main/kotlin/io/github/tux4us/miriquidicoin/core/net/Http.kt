@@ -11,7 +11,8 @@ fun interface Http {
     fun get(url: String, headers: Map<String, String>): String
 }
 
-class HttpException(val code: Int, message: String) : IOException(message)
+/** @property retryAfterSec Wartezeit aus dem Retry-After-Header (z. B. bei HTTP 429), falls angegeben. */
+class HttpException(val code: Int, message: String, val retryAfterSec: Long? = null) : IOException(message)
 
 /**
  * Standard-Implementierung mit HttpURLConnection (JVM und Android). Kein Cookie, kein Tracking, neutraler User-Agent.
@@ -29,8 +30,15 @@ class UrlConnectionHttp(private val proxy: Proxy? = null, private val timeoutMs:
             headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             val code = conn.responseCode
             if (code !in 200..299) {
-                val body = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                throw HttpException(code, "HTTP $code für ${url.substringBefore('?')}: ${body.take(200)}")
+                val body = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+                val host = runCatching { URL(url).host }.getOrDefault("Server")
+                // Kurze Meldung: HTML-Fehlerseiten nicht anzeigen, nur kurze Text-/JSON-Antworten
+                val detail = body.trim().takeIf { it.isNotEmpty() && !it.startsWith("<") }?.lineSequence()?.first()?.take(120)
+                val reason = when (code) { 429 -> "zu viele Anfragen"; 401, 403 -> "Zugriff verweigert"; 404 -> "nicht gefunden"; in 500..599 -> "Serverfehler"; else -> null }
+                throw HttpException(
+                    code, listOfNotNull("HTTP $code von $host", reason, detail).joinToString(": "),
+                    conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull(),
+                )
             }
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally {

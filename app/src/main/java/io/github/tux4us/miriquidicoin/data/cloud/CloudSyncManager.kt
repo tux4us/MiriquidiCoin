@@ -135,6 +135,17 @@ class CloudSyncManager(context: Context, private val c: AppContainer) {
         disconnectLocal(profile)
     }
 
+    /** Beim Löschen eines Profils: Sync-Schlüssel und Checkpoint entfernen, optional die eigene Datei auf der Nextcloud. */
+    fun forgetProfile(profile: Profile, removeRemoteState: Boolean): String? = synchronized(lock) {
+        var issue: String? = null
+        if (removeRemoteState && profile.syncId != null && isConfigured()) {
+            runCatching { engine().removeOwnState(profile.syncId) }.onFailure { issue = "Datei auf der Nextcloud nicht gelöscht: ${it.message}" }
+        }
+        c.keys.putSecret(keyName(profile.id), null)
+        prefs.edit().remove(cpName(profile.id)).apply()
+        issue
+    }
+
     private fun disconnectLocal(profile: Profile) {
         c.keys.putSecret(keyName(profile.id), null)
         prefs.edit().remove(cpName(profile.id)).apply()

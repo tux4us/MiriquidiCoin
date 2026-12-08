@@ -58,6 +58,7 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
     var pending by remember { mutableStateOf<PendingBackup?>(null) }
     var showAddProfile by remember { mutableStateOf(false) }
     var showRename by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupArchive.MIME_TYPE)) { uri ->
         if (uri != null) pending = PendingBackup.Export(uri)
@@ -86,6 +87,7 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                     TextButton(onClick = { showRename = true }) { Text("Umbenennen", color = MqColors.Accent) }
                     if (data.profile.id != data.meProfileId) TextButton(onClick = { vm.setMe(data.profile.id) }) { Text("Das bin ich", color = MqColors.Accent) }
                 }
+                TextButton(onClick = { showDelete = true }) { Text("Profil „${data.profile.name}“ löschen", color = MqColors.TextSecondary) }
                 Text(
                     "Jedes Profil hat eine eigene verschlüsselte Datenbank. „Ich“ gilt nur auf diesem Gerät: Auf dem Telefon der anderen Person ist ihr eigenes Profil „Ich“.",
                     style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary,
@@ -178,6 +180,40 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                 }
                 pending = null
             },
+        )
+    }
+
+    if (showDelete) {
+        val p = data.profile
+        val last = data.profiles.size <= 1
+        var removeRemote by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text(if (last) "Letztes Profil" else "Profil „${p.name}“ löschen?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (last) "Das letzte Profil kann nicht gelöscht werden. Lege zuerst mit „Profil hinzufügen“ ein neues Profil an, dann lässt sich dieses löschen."
+                        else "Alle Quellen, Transaktionen, Korrekturen und Kurse dieses Profils werden auf diesem Gerät endgültig gelöscht, " +
+                            "ebenso sein Datenbankschlüssel und ein gespeicherter Coinbase-Schlüssel. Backups (.mqcbak) bleiben erhalten.",
+                        style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+                    )
+                    if (!last && p.syncId != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = removeRemote, onCheckedChange = { removeRemote = it })
+                            Text("Auch die Sync-Datei dieses Geräts auf der Nextcloud löschen", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Text(
+                            "Das Profil bleibt auf der Nextcloud und auf den anderen Geräten erhalten; es lässt sich später mit dem Sync-Passwort wieder holen.",
+                            style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (!last) TextButton(onClick = { vm.deleteProfile(p.id, removeRemote); showDelete = false }) { Text("Endgültig löschen") }
+            },
+            dismissButton = { TextButton(onClick = { showDelete = false }) { Text(if (last) "OK" else "Abbrechen") } },
         )
     }
 

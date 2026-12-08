@@ -144,6 +144,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Markiert ein Profil als "Ich" – nur auf diesem Gerät. */
     fun setMe(id: String) { container.profiles.setMe(id); reload() }
 
+    /** Profil mit allen Werten löschen. */
+    fun deleteProfile(id: String, removeRemoteState: Boolean) = runBusy("Profil löschen") {
+        val p = container.profiles.byId(id) ?: error("Profil nicht gefunden")
+        val issue = container.deleteProfile(p, removeRemoteState)
+        listOfNotNull("Profil „${p.name}“ gelöscht", issue).joinToString(" · ")
+    }
+
+    /** Quelle mit allen Transaktionen löschen; Steuerberechnung wird danach neu gerechnet. */
+    fun deleteAccount(accountId: String) = runBusy("Quelle löschen") {
+        val n = container.repository().deleteAccount(accountId)
+        if (accountId == "coinbase") {
+            val id = container.profiles.current().id
+            container.keys.putSecret(cbKeyName(id), null); container.keys.putSecret(cbPem(id), null)
+        }
+        "Quelle gelöscht ($n Transaktionen). Gewinne und Verluste sind neu berechnet."
+    }
+
     fun renameProfile(id: String, name: String) { container.profiles.rename(id, name); reload() }
 
     fun addProfile(name: String) {

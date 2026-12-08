@@ -56,6 +56,26 @@ abstract class TrackerDao {
         upsertSettings(snapshot.settings)
     }
 
+    // ---- Quelle löschen ----
+    @Query("DELETE FROM transfer_link WHERE outEventId IN (SELECT id FROM tx_event WHERE accountId = :accountId) OR inEventId IN (SELECT id FROM tx_event WHERE accountId = :accountId)")
+    abstract suspend fun deleteLinksOfAccount(accountId: String)
+    @Query("DELETE FROM user_override WHERE eventId IN (SELECT id FROM tx_event WHERE accountId = :accountId)") abstract suspend fun deleteOverridesOfAccount(accountId: String)
+    @Query("DELETE FROM tx_event WHERE accountId = :accountId") abstract suspend fun deleteEventsOfAccount(accountId: String): Int
+    @Query("DELETE FROM raw_record WHERE accountId = :accountId") abstract suspend fun deleteRawOfAccount(accountId: String)
+    @Query("DELETE FROM setting WHERE `key` = :key") abstract suspend fun deleteSettingByKey(key: String)
+    @Query("DELETE FROM account WHERE id = :accountId") abstract suspend fun deleteAccountRow(accountId: String)
+
+    /** Löscht eine Quelle mit allen Transaktionen, Rohdaten, Korrekturen und Transfer-Verknüpfungen. @return Anzahl gelöschter Transaktionen */
+    @Transaction
+    open suspend fun deleteAccountCascade(accountId: String): Int {
+        deleteLinksOfAccount(accountId)
+        deleteOverridesOfAccount(accountId)
+        val n = deleteEventsOfAccount(accountId)
+        deleteRawOfAccount(accountId)
+        deleteAccountRow(accountId)
+        return n
+    }
+
     // ---- Nextcloud-Synchronisation (blockierend, nur im Hintergrund-Thread aufrufen) ----
 
     @Query("SELECT * FROM account") abstract fun accountsBlocking(): List<AccountEntity>

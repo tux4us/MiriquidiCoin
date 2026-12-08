@@ -68,5 +68,30 @@ class BitcoinSyncTest {
         assertEquals(1, res.unconfirmedSkipped)
         assertEquals(2, res.usedAddresses)
         assertTrue(calls < 40)
+
+        // Zweiter Sync mit bekannten Tx-Anzahlen: keine Transaktionslisten erneut laden
+        calls = 0
+        val again = EsploraWalletSync(http, "https://esplora.test/api", gapLimit = 5, requestDelayMs = 0).sync("bitbox", zpub, knownTxCounts = res.txCounts)
+        assertEquals(0, again.fetchedAddresses)
+        assertEquals(2, again.usedAddresses)
+    }
+
+    @Test
+    fun `Esplora-Sync wiederholt nach HTTP 429 und meldet dauerhafte Sperre verstaendlich`() {
+        var calls = 0
+        val flaky = Http { url, _ ->
+            calls++
+            if (calls % 3 == 1) throw io.github.tux4us.miriquidicoin.core.net.HttpException(429, "HTTP 429")
+            val addr = url.substringAfter("/address/").substringBefore('/')
+            """{"address":"$addr","chain_stats":{"tx_count":0},"mempool_stats":{"tx_count":0}}"""
+        }
+        val res = EsploraWalletSync(flaky, "https://esplora.test/api", gapLimit = 3, requestDelayMs = 0, retryBaseMs = 1).sync("bitbox", zpub)
+        assertEquals(0, res.events.size)
+
+        val blocked = Http { _, _ -> throw io.github.tux4us.miriquidicoin.core.net.HttpException(429, "HTTP 429") }
+        val e = org.junit.jupiter.api.assertThrows<java.io.IOException> {
+            EsploraWalletSync(blocked, "https://esplora.test/api", gapLimit = 3, requestDelayMs = 0, retryBaseMs = 1).sync("bitbox", zpub)
+        }
+        assertTrue(e.message!!.contains("429"))
     }
 }
