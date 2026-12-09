@@ -40,6 +40,18 @@ class BitstampPriceSource(private val http: Http, private val baseUrl: String = 
         return result
     }
 
+    /**
+     * Stundenkurse der letzten [hours] Stunden für die 1T-Ansicht (nicht steuerrelevant, nicht gespeichert).
+     * Schlüssel = Ende der Stundenkerze; die laufende Kerze zählt mit ihrem aktuellen Kurs zum Zeitpunkt [now].
+     */
+    fun hourlyClose(hours: Int = 26, now: Instant = Instant.now()): Map<Instant, BigDecimal> {
+        val body = http.get("$baseUrl/ohlc/btceur/?step=3600&limit=$hours", emptyMap())
+        return json.decodeFromString(BitstampOhlc.serializer(), body).data.ohlc.associate { c ->
+            val end = Instant.ofEpochSecond(c.timestamp.toLong() + 3600)
+            (if (end.isAfter(now)) now else end) to BigDecimal(c.close)
+        }.toSortedMap()
+    }
+
     fun currentPrice(): BigDecimal =
         BigDecimal(json.decodeFromString(BitstampTicker.serializer(), http.get("$baseUrl/ticker/btceur/", emptyMap())).last)
 }

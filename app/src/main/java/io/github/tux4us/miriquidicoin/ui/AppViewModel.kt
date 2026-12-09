@@ -13,6 +13,8 @@ import io.github.tux4us.miriquidicoin.core.model.TxEvent
 import io.github.tux4us.miriquidicoin.core.model.EventType
 import io.github.tux4us.miriquidicoin.core.bitcoin.ScriptType
 import io.github.tux4us.miriquidicoin.core.price.berlinDate
+import io.github.tux4us.miriquidicoin.core.report.PortfolioHistories
+import io.github.tux4us.miriquidicoin.core.sync.BitstampPriceSource
 import io.github.tux4us.miriquidicoin.core.report.PortfolioSummary
 import io.github.tux4us.miriquidicoin.core.report.TaxReportBuilder
 import io.github.tux4us.miriquidicoin.core.report.TaxYearReport
@@ -38,6 +40,8 @@ data class LoadedState(
     val suggestedLinks: List<TransferLink>,
     val result: EngineResult,
     val portfolio: PortfolioSummary,
+    /** Tageswerte für den Portfolio-Chart auf der Startseite, gesamt und je Konto. */
+    val history: PortfolioHistories,
     val years: List<Int>,
     val reports: Map<Int, TaxYearReport>,
     val reform2027: Boolean,
@@ -45,6 +49,7 @@ data class LoadedState(
     val priceEur: BigDecimal,
     val typeOverrides: Map<String, EventType>,
     val esploraUrl: String,
+    val esploraFallbackUrl: String?,
     val coinbaseKeyName: String?,
     /** Lokale ID des Profils, das auf diesem Gerät "Ich" ist (gerätelokal, nie synchronisiert). */
     val meProfileId: String?,
@@ -52,6 +57,14 @@ data class LoadedState(
 ) {
     fun accountLabel(id: String) = accounts.firstOrNull { it.id == id }?.label ?: id
     val linkedEventIds: Set<String> = links.flatMap { listOf(it.outEventId, it.inEventId) }.toSet()
+}
+
+/** 1T-Ansicht: Stundenkurse werden nur bei Bedarf geladen und nicht gespeichert. */
+sealed interface IntradayState {
+    data object Idle : IntradayState
+    data object Loading : IntradayState
+    data class Ready(val history: PortfolioHistories, val loadedAtMs: Long) : IntradayState
+    data class Error(val message: String) : IntradayState
 }
 
 sealed interface UiState {
@@ -87,6 +100,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _messages = MutableStateFlow<String?>(null)
     val messages: StateFlow<String?> = _messages.asStateFlow()
 
+    private var lastEngine: FifoEngine? = null
+
+    private val _intraday = MutableStateFlow<IntradayState>(IntradayState.Idle)
+    val intraday: StateFlow<IntradayState> = _intraday.asStateFlow()
+
+    /** Stundenkurse (Bitstamp) für die 1T-Ansicht laden; höchstens alle 5 Minuten, außer [force]. */
+    fun loadIntraday(force: Boolean = false) = viewModelScope.launch {
+        val data = (state.value as? UiState.Ready)?.data ?: return@launch
+        val engine = lastEngine ?: return@launch
+        when (val cur = _intraday.value) {
+            is IntradayState.Loading -> return@launch
+            is IntradayState.Ready -> if (!force && System.currentTimeMillis() - cur.loadedAtMs < 5 * 60_000) return@launch
+            else -> Unit
+        }
+        _intraday.value = IntradayState.Loading
+        _intraday.value = runCatching {
+            withContext(Dispatchers.IO) {
+                val closes = BitstampPriceSource(container.http).hourlyClose()
+                PortfolioHistories.intraday(data.events, data.links, engine, closes, java.time.Instant.now())
+            }
+        }.fold(
+            { IntradayState.Ready(it, System.currentTimeMillis()) },
+            { IntradayState.Error("Stundenkurse nicht abrufbar: ${it.message ?: it.javaClass.simpleName}") },
+        )
+    }
+
     init { reload() }
 
     fun selectYear(year: Int) { _selectedYear.value = year }
@@ -96,6 +135,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         lastLoadMs = System.currentTimeMillis()
         _state.value = runCatching { withContext(Dispatchers.Default) { compute() } }
             .fold({ UiState.Ready(it) }, { UiState.Error(it.message ?: it.toString()) })
+        _intraday.value = IntradayState.Idle // Daten können sich geändert haben; 1T wird bei Bedarf neu geladen
         (state.value as? UiState.Ready)?.data?.years?.let { ys ->
             if (_selectedYear.value !in ys && ys.isNotEmpty()) _selectedYear.value = ys.last()
         }
@@ -108,6 +148,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val data = repo.load()
         val engine = FifoEngine(TaxRuleSetResolver.germany(data.reform2027Enabled), data.prices)
         val result = engine.run(data.events, data.links)
+        lastEngine = engine
         val years = (data.events.map { it.timestamp.berlinDate().year } + LocalDate.now().year).distinct().sorted()
         return LoadedState(
             profile = profile,
@@ -118,6 +159,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             suggestedLinks = data.suggestedLinks,
             result = result,
             portfolio = PortfolioSummary.of(data.accounts, result, data.currentPriceEur, LocalDate.now()),
+            history = runCatching { PortfolioHistories.daily(data.events, data.links, engine, data.priceMap, LocalDate.now()) }
+                .getOrDefault(PortfolioHistories.EMPTY),
             years = years,
             reports = years.associateWith { TaxReportBuilder.build(result, it) },
             reform2027 = data.reform2027Enabled,
@@ -125,6 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             priceEur = data.currentPriceEur,
             typeOverrides = data.typeOverrides,
             esploraUrl = data.esploraUrl,
+            esploraFallbackUrl = data.esploraFallbackUrl,
             coinbaseKeyName = container.keys.getSecret(cbKeyName(profile.id)),
             meProfileId = container.profiles.meId(),
             cloudConfigured = container.cloud.isConfigured(),
@@ -245,6 +289,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setEsploraUrl(url: String) = viewModelScope.launch {
         if (!url.trim().startsWith("https://") && !url.trim().startsWith("http://")) { _messages.value = "Adresse muss mit https:// beginnen"; return@launch }
         container.repository().setEsploraUrl(url); _messages.value = "Esplora-Server gespeichert"; reload()
+    }
+
+    /** Ausweichserver setzen (null/leer = aus). */
+    fun setEsploraFallback(url: String?) = viewModelScope.launch {
+        val u = url?.trim().orEmpty()
+        if (u.isNotEmpty() && !u.startsWith("https://") && !u.startsWith("http://")) { _messages.value = "Adresse muss mit https:// beginnen"; return@launch }
+        container.repository().setEsploraFallbackUrl(u.ifEmpty { null })
+        _messages.value = if (u.isEmpty()) "Ausweichserver aus" else "Ausweichserver gespeichert"; reload()
     }
 
     fun setTypeOverride(eventId: String, type: EventType?) = viewModelScope.launch {

@@ -24,7 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +46,9 @@ import androidx.navigation.compose.rememberNavController
 import io.github.tux4us.miriquidicoin.R
 import io.github.tux4us.miriquidicoin.ui.AppViewModel
 import io.github.tux4us.miriquidicoin.ui.UiState
+import io.github.tux4us.miriquidicoin.data.settings.SupportPrompt
 import io.github.tux4us.miriquidicoin.ui.components.GlassBackground
+import io.github.tux4us.miriquidicoin.ui.components.SupportDialog
 import io.github.tux4us.miriquidicoin.ui.screens.BtcDetailScreen
 import io.github.tux4us.miriquidicoin.ui.screens.GainsScreen
 import io.github.tux4us.miriquidicoin.ui.screens.MoreScreen
@@ -79,6 +85,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
     val year by vm.selectedYear.collectAsStateWithLifecycle()
     val message by vm.messages.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val intraday by vm.intraday.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.onResume() }
@@ -103,7 +110,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
                 is UiState.Ready -> Box(Modifier.padding(padding)) {
                   NavHost(nav, startDestination = Routes.PORTFOLIO) {
-                    composable(Routes.PORTFOLIO) { PortfolioScreen(s.data, onOpenBtc = { nav.navigate(Routes.BTC_DETAIL) }, onAddSource = { nav.navigate(Routes.SOURCES) }) }
+                    composable(Routes.PORTFOLIO) { PortfolioScreen(s.data, intraday, onNeedIntraday = { vm.loadIntraday(it) }, onOpenBtc = { nav.navigate(Routes.BTC_DETAIL) }, onAddSource = { nav.navigate(Routes.SOURCES) }) }
                     composable(Routes.TRANSACTIONS) { TransactionsScreen(s.data, onConfirmLink = vm::confirmLink, onOverride = vm::setTypeOverride) }
                     composable(Routes.GAINS) { GainsScreen(s.data, year, vm::selectYear) }
                     composable(Routes.TAX) { TaxScreen(s.data, year, vm::selectYear, onExportCsv = vm::exportTaxCsv, onExportPdf = vm::exportPdf) }
@@ -112,6 +119,11 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                     composable(Routes.SOURCES) { SourcesScreen(s.data, vm, onBack = { nav.popBackStack() }) }
                   }
                   busy?.let { BusyBanner(it, Modifier.align(Alignment.TopCenter)) }
+                  // Buy-Me-a-Coffee-Hinweis: einmalig nach jedem Update
+                  val ctx = LocalContext.current
+                  var showSupport by rememberSaveable { mutableStateOf(false) }
+                  LaunchedEffect(Unit) { if (SupportPrompt(ctx.applicationContext).consumeShouldShow()) showSupport = true }
+                  if (showSupport) SupportDialog(onDismiss = { showSupport = false })
                 }
             }
         }

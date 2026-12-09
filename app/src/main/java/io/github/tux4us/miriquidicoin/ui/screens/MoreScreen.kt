@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import android.net.Uri
 import io.github.tux4us.miriquidicoin.BuildInfo
+import io.github.tux4us.miriquidicoin.ui.components.CoffeeButton
+import io.github.tux4us.miriquidicoin.ui.components.rememberOpenCoffee
 import io.github.tux4us.miriquidicoin.core.backup.BackupArchive
 import io.github.tux4us.miriquidicoin.data.backup.ImportMode
 import io.github.tux4us.miriquidicoin.ui.AppViewModel
@@ -152,6 +154,22 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text("Verbrauchsfolge: FIFO je Wallet · Kurse: Tageskurse BTC/EUR · Haltefrist kalendertäglich (Europe/Berlin)", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
+            }
+        }
+
+        item { SectionTitle("Unterstützen") }
+        item {
+            val openCoffee = rememberOpenCoffee()
+            GlassCard {
+                Text("Buy Me a Coffee", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "MiriquidiCoin ist kostenlos und quelloffen. Wenn dir die App hilft, kannst du die Weiterentwicklung mit einem Kaffee unterstützen.",
+                    style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+                )
+                Spacer(Modifier.height(12.dp))
+                CoffeeButton(Modifier.fillMaxWidth()) { openCoffee() }
+                Spacer(Modifier.height(6.dp))
+                Text("buymeacoffee.com/tux4us · öffnet den Browser", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
             }
         }
 

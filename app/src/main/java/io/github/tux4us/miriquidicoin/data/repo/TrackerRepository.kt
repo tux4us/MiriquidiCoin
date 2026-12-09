@@ -5,6 +5,7 @@ import io.github.tux4us.miriquidicoin.core.bitcoin.ScriptType
 import io.github.tux4us.miriquidicoin.core.importer.CoinbaseCsvImporter
 import io.github.tux4us.miriquidicoin.core.importer.ImportResult
 import io.github.tux4us.miriquidicoin.core.net.Http
+import io.github.tux4us.miriquidicoin.core.net.isNetworkProblem
 import io.github.tux4us.miriquidicoin.core.sync.BitstampPriceSource
 import io.github.tux4us.miriquidicoin.core.sync.CoinbaseClient
 import io.github.tux4us.miriquidicoin.core.sync.EsploraWalletSync
@@ -41,11 +42,14 @@ data class PortfolioData(
     /** Unbestätigte Vorschläge für die Prüfliste. */
     val suggestedLinks: List<TransferLink>,
     val prices: PriceProvider,
+    /** Gespeicherte Tageskurse (für den Portfolio-Chart). */
+    val priceMap: Map<LocalDate, BigDecimal>,
     val currentPriceEur: BigDecimal,
     val reform2027Enabled: Boolean,
     val containsSampleData: Boolean,
     val typeOverrides: Map<String, EventType>,
     val esploraUrl: String,
+    val esploraFallbackUrl: String?,
 )
 
 data class ImportSummary(val imported: Int, val skipped: Int, val issues: List<String>, val newLinkSuggestions: Int, val info: String? = null)
@@ -78,11 +82,13 @@ class TrackerRepository(private val dao: TrackerDao) {
             links = active,
             suggestedLinks = suggested,
             prices = InMemoryPriceProvider(prices),
+            priceMap = prices,
             currentPriceEur = prices.maxByOrNull { it.key }?.value ?: BigDecimal.ZERO,
             reform2027Enabled = dao.setting(KEY_REFORM) == "true",
             containsSampleData = dao.setting(KEY_SAMPLE) == "true",
             typeOverrides = typeOverrides(),
             esploraUrl = esploraUrl(),
+            esploraFallbackUrl = esploraFallbackUrl(),
         )
     }
 
@@ -97,6 +103,9 @@ class TrackerRepository(private val dao: TrackerDao) {
     }
 
     suspend fun esploraUrl(): String = dao.setting(KEY_ESPLORA) ?: EsploraWalletSync.DEFAULT_ESPLORA
+    /** Ausweichserver (leer = aus). Bekommt die abgeleiteten Adressen nur, wenn der Hauptserver ausfällt. */
+    suspend fun esploraFallbackUrl(): String? = dao.setting(KEY_ESPLORA_FALLBACK)?.takeIf { it.isNotBlank() }
+    suspend fun setEsploraFallbackUrl(url: String?) = dao.upsertSettings(listOf(SettingEntity(KEY_ESPLORA_FALLBACK, url?.trim()?.trimEnd('/').orEmpty())))
     suspend fun setEsploraUrl(url: String) = dao.upsertSettings(listOf(SettingEntity(KEY_ESPLORA, url.trim().trimEnd('/'))))
 
     /** BitBox/xpub-Wallet über Esplora abgleichen (blockierend, im IO-Dispatcher aufrufen). */
@@ -106,11 +115,27 @@ class TrackerRepository(private val dao: TrackerDao) {
         val type = scriptTypeOf(acc.source)
         val cacheKey = KEY_ESPLORA_COUNTS_PREFIX + accountId
         val known = dao.setting(cacheKey)?.let { runCatching { countsJson.decodeFromString<Map<String, Int>>(it) }.getOrNull() }.orEmpty()
-        val res = EsploraWalletSync(http, esploraUrl()).sync(accountId, xpub, type, onProgress, known)
+        val primary = esploraUrl()
+        val fallback = esploraFallbackUrl()?.takeIf { it != primary }
+        var via: String? = null
+        val res = try {
+            EsploraWalletSync(http, primary).sync(accountId, xpub, type, onProgress, known)
+        } catch (e: java.io.IOException) {
+            // Hauptserver nicht erreichbar oder drosselt: einmal über den eingetragenen Ausweichserver versuchen
+            val switchable = e.isNetworkProblem() || generateSequence<Throwable>(e) { it.cause }
+                .any { it is io.github.tux4us.miriquidicoin.core.net.HttpException && (it.code == 429 || it.code >= 500) }
+            if (fallback == null || !switchable) throw e
+            onProgress("${e.message?.substringBefore(':')} – versuche Ausweichserver")
+            via = java.net.URI(fallback).host
+            EsploraWalletSync(http, fallback).sync(accountId, xpub, type, onProgress, known)
+        }
         val summary = store(acc.toModel(), ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
         // Erst nach erfolgreichem Speichern merken, welche Adressen schon vollständig geladen sind
         dao.upsertSettings(listOf(SettingEntity(cacheKey, countsJson.encodeToString(res.txCounts))))
-        return summary.copy(info = "${res.usedAddresses} genutzte Adressen, ${res.fetchedAddresses} neu geladen, ${res.unconfirmedSkipped} unbestätigt übersprungen")
+        return summary.copy(info = listOfNotNull(
+            "${res.usedAddresses} genutzte Adressen, ${res.fetchedAddresses} neu geladen, ${res.unconfirmedSkipped} unbestätigt übersprungen",
+            via?.let { "über Ausweichserver $it" },
+        ).joinToString(", "))
     }
 
     /** Tageskurse ab dem ersten Ereignis (spätestens 2023) bis heute, plus aktueller Kurs. Überschreibt Beispielkurse. */
@@ -184,6 +209,7 @@ class TrackerRepository(private val dao: TrackerDao) {
         const val KEY_REFORM = "reform2027"
         const val KEY_SAMPLE = "containsSampleData"
         const val KEY_ESPLORA = "esploraUrl"
+        const val KEY_ESPLORA_FALLBACK = "esploraFallbackUrl"
         /** Gerätelokaler Cache (Adresse → Tx-Anzahl) je xpub-Konto; wird nicht synchronisiert. */
         const val KEY_ESPLORA_COUNTS_PREFIX = "esploraCounts:"
         private val countsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }

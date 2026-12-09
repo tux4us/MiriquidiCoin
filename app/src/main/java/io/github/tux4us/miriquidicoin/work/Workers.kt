@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.tux4us.miriquidicoin.MiriquidiApp
 import io.github.tux4us.miriquidicoin.core.backup.BackupArchive
+import io.github.tux4us.miriquidicoin.core.net.isNetworkProblem
 import io.github.tux4us.miriquidicoin.data.repo.TrackerRepository
 import io.github.tux4us.miriquidicoin.data.repo.isPlausibleXpub
 import io.github.tux4us.miriquidicoin.data.settings.Settings
@@ -25,39 +26,58 @@ import java.util.concurrent.TimeUnit
  * Läuft nur, wenn in den Einstellungen aktiviert; optional nur im WLAN.
  */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { run() }
+
+    private suspend fun run(): Result {
         val c = (applicationContext as MiriquidiApp).container
         c.settings.refresh()
         val log = mutableListOf<String>()
         var failed = false
+        /** Erstes Netz-/DNS-Problem dieses Laufs. Danach keine weiteren Wallets abfragen, nur zählen. */
+        var networkProblem: String? = null
+        var skippedWallets = 0
+        var newEvents = 0
         for (profile in c.profiles.all()) {
             val db = c.openStandalone(profile)
             try {
                 val repo = TrackerRepository(db.dao())
                 val http = c.http
-                runCatching { repo.syncPrices(http) }.onFailure { failed = true; log += "${profile.name}: Kurse – ${it.message}" }
+                runCatching { repo.syncPrices(http) }.onFailure {
+                    failed = true
+                    if (it.isNetworkProblem()) networkProblem = networkProblem ?: (it.message ?: "Kursserver nicht erreichbar")
+                    else log += "${profile.name}: Kurse – ${it.message}"
+                }
                 for (acc in db.dao().accounts()) {
                     val xp = acc.xpub ?: continue
                     if (!isPlausibleXpub(xp)) continue
+                    if (networkProblem != null) { skippedWallets++; continue }
                     runCatching { repo.syncWallet(acc.id, http) {} }
-                        .onSuccess { log += "${profile.name}/${acc.label}: ${it.imported} neu" }
-                        .onFailure { failed = true; log += "${profile.name}/${acc.label}: ${it.message}" }
+                        .onSuccess { newEvents += it.imported; if (it.imported > 0) log += "${profile.name}/${acc.label}: ${it.imported} neu" }
+                        .onFailure {
+                            failed = true
+                            if (it.isNetworkProblem()) { networkProblem = it.message; skippedWallets++ }
+                            else log += "${profile.name}/${acc.label}: ${it.message}"
+                        }
                 }
                 val keyName = c.keys.getSecret("coinbase_key_${profile.id}")
                 val pem = c.keys.getSecret("coinbase_pem_${profile.id}")
                 if (keyName != null && pem != null) {
                     runCatching { repo.syncCoinbase(keyName, pem, http) }
-                        .onSuccess { log += "${profile.name}/Coinbase: ${it.imported} neu" }
+                        .onSuccess { newEvents += it.imported; if (it.imported > 0) log += "${profile.name}/Coinbase: ${it.imported} neu" }
                         .onFailure { failed = true; log += "${profile.name}/Coinbase: ${it.message}" }
                 }
             } finally {
                 db.close()
             }
         }
-        c.settings.update { it.copy(lastBgSyncMs = System.currentTimeMillis(), lastBgSyncResult = log.joinToString("; ").ifBlank { "nichts zu tun" }.take(500)) }
+        // Eine kurze Meldung statt einer Zeile je Quelle
+        networkProblem?.let { log.add(0, "$it · $skippedWallets Wallets übersprungen, neuer Versuch folgt automatisch") }
+        if (log.isEmpty()) log += if (newEvents == 0) "alles aktuell" else "$newEvents neue Transaktionen"
+        c.settings.update { it.copy(lastBgSyncMs = System.currentTimeMillis(), lastBgSyncResult = log.joinToString("; ").take(500)) }
         // Neu geholte Daten gleich an die anderen Geräte weitergeben
         if (c.settings.current.cloudAutoEnabled && c.cloud.isConfigured()) Scheduler.cloudSyncNow(applicationContext)
-        return if (failed && runAttemptCount < 2) Result.retry() else Result.success()
+        // Netzprobleme: WorkManager versucht es mit Backoff später erneut (bis zu 3 Versuche je Lauf)
+        return if (failed && runAttemptCount < 3) Result.retry() else Result.success()
     }
 }
 
@@ -137,7 +157,8 @@ object Scheduler {
                 .build()
             wm.enqueueUniquePeriodicWork(
                 SYNC, ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<SyncWorker>(s.bgSyncIntervalHours.toLong(), TimeUnit.HOURS).setConstraints(constraints).build(),
+                PeriodicWorkRequestBuilder<SyncWorker>(s.bgSyncIntervalHours.toLong(), TimeUnit.HOURS).setConstraints(constraints)
+                    .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES).build(),
             )
         } else wm.cancelUniqueWork(SYNC)
 

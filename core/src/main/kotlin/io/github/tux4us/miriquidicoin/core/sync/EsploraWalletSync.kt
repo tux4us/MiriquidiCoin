@@ -6,6 +6,7 @@ import io.github.tux4us.miriquidicoin.core.model.EventType
 import io.github.tux4us.miriquidicoin.core.model.Network
 import io.github.tux4us.miriquidicoin.core.model.TxEvent
 import io.github.tux4us.miriquidicoin.core.net.Http
+import io.github.tux4us.miriquidicoin.core.net.isNetworkProblem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -135,10 +136,19 @@ class EsploraWalletSync(
             try {
                 return http.get(url, emptyMap())
             } catch (e: java.io.IOException) {
+                // DNS-Fehler: Wiederholen hilft nicht sofort, also gleich abbrechen (der Worker versucht es später erneut)
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is java.net.UnknownHostException }) {
+                    val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "Server"
+                    throw io.github.tux4us.miriquidicoin.core.net.NetworkUnavailableException(host, io.github.tux4us.miriquidicoin.core.net.networkProblemMessage(host, e), e)
+                }
                 val he = e as? io.github.tux4us.miriquidicoin.core.net.HttpException
                 val code = he?.code
                 val retryable = code == null || code == 429 || code >= 500
                 if (!retryable || attempt >= maxRetries) {
+                    if (code == null && e.isNetworkProblem()) {
+                        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "Server"
+                        throw io.github.tux4us.miriquidicoin.core.net.NetworkUnavailableException(host, io.github.tux4us.miriquidicoin.core.net.networkProblemMessage(host, e), e)
+                    }
                     throw if (code == 429) java.io.IOException("Der Server begrenzt die Abfragen (HTTP 429). In einigen Minuten erneut versuchen; bereits Geladenes bleibt erhalten. Dauerhaft hilft ein eigener Esplora-Server.", e) else e
                 }
                 // Retry-After beachten (höchstens 2 Minuten), sonst 2 s, 4 s, 8 s, 16 s
@@ -150,6 +160,8 @@ class EsploraWalletSync(
     }
 
     companion object {
+        /** Ausweichserver mit Esplora-API (Blockstream). Nur genutzt, wenn in den Quellen eingetragen. */
+        const val FALLBACK_ESPLORA = "https://blockstream.info/api"
         const val DEFAULT_ESPLORA = "https://mempool.space/api"
 
         fun normalize(accountId: String, tx: EsploraTx, own: Set<String>): TxEvent? {

@@ -20,8 +20,9 @@ android {
         applicationId = "io.github.tux4us.miriquidicoin"
         minSdk = 29 // Android 10
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        // Einzige Stelle für die Version: BuildInfo liest sie zur Laufzeit aus dem Paket.
+        versionCode = 4 // bei jedem Update erhöhen
+        versionName = "0.2.2"
     }
 
     buildTypes {

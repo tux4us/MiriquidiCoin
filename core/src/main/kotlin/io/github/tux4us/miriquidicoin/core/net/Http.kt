@@ -47,5 +47,24 @@ class UrlConnectionHttp(private val proxy: Proxy? = null, private val timeoutMs:
     }
 }
 
+/**
+ * Server nicht erreichbar: Name nicht auflösbar (DNS), keine Verbindung oder Zeitüberschreitung.
+ * Typische Ursachen: kein Internet, Private DNS / Werbeblocker blockiert den Namen, Tor/Orbot läuft nicht.
+ */
+class NetworkUnavailableException(val host: String, message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** Ist das ein Netz-/DNS-Problem (statt einer Antwort des Servers)? */
+fun Throwable.isNetworkProblem(): Boolean = generateSequence(this) { it.cause }.any {
+    it is NetworkUnavailableException || it is java.net.UnknownHostException || it is java.net.ConnectException ||
+        it is java.net.NoRouteToHostException || it is java.net.SocketTimeoutException
+}
+
+/** Kurze, verständliche Meldung für Netzprobleme. */
+fun networkProblemMessage(host: String, e: Throwable): String = when (generateSequence(e) { it.cause }.firstOrNull { it !is NetworkUnavailableException }) {
+    is java.net.UnknownHostException -> "$host nicht erreichbar: Name nicht auflösbar. Sperrt ein DNS-Blocker (Pi-hole, Blockliste, Private DNS) $host? Sonst kein Internet."
+    is java.net.SocketTimeoutException -> "$host antwortet nicht (Zeitüberschreitung)"
+    else -> "$host nicht erreichbar (keine Verbindung)"
+}
+
 /** SOCKS-Proxy von Orbot auf diesem Gerät (Standardport 9050). */
 fun torSocksProxy(port: Int = 9050): Proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))

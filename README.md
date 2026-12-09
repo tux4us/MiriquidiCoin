@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.2.0 (in Entwicklung)
+- **Version:** 0.2.2 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later
@@ -35,6 +35,14 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 - BTC/EUR-Tageskurse von Bitstamp
 - Automatische Erkennung von Transfers zwischen eigenen Konten (Tx-Hash, Betrag, Zeit)
 
+**Portfolio-Chart (Startseite, je Profil)**
+- Gesamtportfolio oder einzelne Wallets/Konten (Auswahl oberhalb des Charts)
+- Zeiträume 1T, 1W, 1M, 3M, 1J, Alles; 1T mit Bitstamp-Stundenkursen (nur bei Bedarf abgerufen, nicht gespeichert, nicht steuerrelevant)
+- Modi: Wert (Marktwert und FIFO-Einstandswert), G/V (unrealisiert, grün/rot um die Nulllinie), BTC (Bestand)
+- Punkte für Käufe, Verkäufe/Zahlungen und unverknüpfte Ein-/Ausgänge, abschaltbar; in der Wallet-Ansicht auch Transfers zwischen eigenen Konten
+- Wischen über den Chart zeigt Datum, Werte und die Ereignisse des Tages; Tippen hält den Punkt fest
+- Bestand und Einstand stammen aus derselben FIFO-Engine wie der Steuerreport, Marktwert aus den gespeicherten Bitstamp-Tageskursen
+
 **Sicherheit und Komfort**
 - Getrennte Profile für mehrere Personen, jedes mit eigener verschlüsselter Datenbank
 - Nextcloud-Synchronisation der Profile zwischen Geräten, Ende-zu-Ende-verschlüsselt (siehe unten)
@@ -43,6 +51,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 - App-Sperre per Fingerabdruck, Gesicht oder Geräte-PIN; Bildschirmschutz gegen Screenshots
 - Tor über Orbot (SOCKS-Proxy), auch für .onion-Server
 - Dunkles Glas-Design
+- Buy-Me-a-Coffee-Hinweis einmalig je neuer Version, also wenn sich versionName oder versionCode ändert (nicht bei Erstinstallation und nicht bei Neuinstallation derselben Version) und dauerhaft unter „Mehr“ → Unterstützen; der Link öffnet nur auf Tippen den Browser
 
 ## Datenschutz
 
@@ -174,6 +183,7 @@ Der Release-Keystore gehört **nicht** ins Repository (`*.jks`, `*.keystore` und
 - Freigrenzen gelten für alle privaten Veräußerungsgeschäfte bzw. sonstigen Leistungen des Jahres, nicht nur für Bitcoin.
 - Die Spaltenformate der Pocket- und Coinbase-CSV sowie die Abbildung der Coinbase-API-Typen sind noch nicht mit echten Dateien geprüft.
 - Öffentliche Esplora-Server wie mempool.space begrenzen die Abfragen (HTTP 429). Die App fragt deshalb langsam ab, wiederholt mit Pause und lädt bei weiteren Syncs nur Adressen mit neuen Transaktionen. Der erste Sync einer Wallet kann einige Minuten dauern; ein eigener Esplora-Server (Quellen → Esplora-Server) umgeht die Begrenzung.
+- „Unable to resolve host mempool.space“ heißt: Der Name wird nicht aufgelöst. Häufigste Ursache ist ein DNS-Blocker (Pi-hole, Blocklisten auf dem Gerät, Private DNS), der mempool.space sperrt. Abhilfe: mempool.space (und ggf. blockstream.info) dort freigeben, einen eigenen Esplora-Server eintragen oder unter Quellen einen Ausweichserver setzen.
 - Nur Bitcoin, nur Privatvermögen. Kein DeFi, keine anderen Coins, kein gewerblicher Handel.
 
 ## Mitmachen

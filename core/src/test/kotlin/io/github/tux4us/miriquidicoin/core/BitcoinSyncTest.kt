@@ -94,4 +94,15 @@ class BitcoinSyncTest {
         }
         assertTrue(e.message!!.contains("429"))
     }
+
+    @Test
+    fun `DNS-Fehler wird sofort und verstaendlich gemeldet`() {
+        var calls = 0
+        val dns = Http { _, _ -> calls++; throw java.net.UnknownHostException("Unable to resolve host \"mempool.space\": No address associated with hostname") }
+        val e = org.junit.jupiter.api.assertThrows<io.github.tux4us.miriquidicoin.core.net.NetworkUnavailableException> {
+            EsploraWalletSync(dns, "https://mempool.space/api", gapLimit = 3, requestDelayMs = 0, retryBaseMs = 1).sync("bitbox", zpub)
+        }
+        assertEquals(1, calls, "kein Wiederholen bei DNS-Fehler")
+        assertTrue(e.message!!.contains("Pi-hole") && e.message!!.startsWith("mempool.space"))
+    }
 }

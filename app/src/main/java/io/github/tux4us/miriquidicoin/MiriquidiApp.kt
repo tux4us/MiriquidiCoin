@@ -14,6 +14,7 @@ class MiriquidiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        BuildInfo.init(this)
         container = AppContainer(this)
         io.github.tux4us.miriquidicoin.work.Scheduler.apply(this, container.settings.current)
     }
@@ -81,6 +82,19 @@ class AppContainer(private val app: Application) {
 }
 
 object BuildInfo {
-    // Bewusst ohne BuildConfig (in AGP 9 standardmäßig aus). Bei Release mit versionName abgleichen.
-    const val VERSION_NAME = "0.2.0"
+    /** versionName/versionCode aus app/build.gradle.kts, zur Laufzeit aus dem installierten Paket gelesen. */
+    var VERSION_NAME: String = "?"
+        private set
+    var VERSION_CODE: Long = 0
+        private set
+
+    fun init(context: android.content.Context) {
+        runCatching {
+            val pm = context.packageManager
+            val info = if (android.os.Build.VERSION.SDK_INT >= 33) pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+            else @Suppress("DEPRECATION") pm.getPackageInfo(context.packageName, 0)
+            VERSION_NAME = info.versionName ?: "?"
+            VERSION_CODE = info.longVersionCode
+        }
+    }
 }

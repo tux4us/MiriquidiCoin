@@ -18,10 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.tux4us.miriquidicoin.ui.IntradayState
 import io.github.tux4us.miriquidicoin.ui.LoadedState
 import io.github.tux4us.miriquidicoin.ui.components.Fmt
 import io.github.tux4us.miriquidicoin.ui.components.GlassCard
 import io.github.tux4us.miriquidicoin.ui.components.Pill
+import io.github.tux4us.miriquidicoin.ui.components.PortfolioChartCard
 import io.github.tux4us.miriquidicoin.ui.components.ScreenHeader
 import io.github.tux4us.miriquidicoin.ui.components.SectionTitle
 import io.github.tux4us.miriquidicoin.ui.theme.MqColors
@@ -29,7 +31,13 @@ import io.github.tux4us.miriquidicoin.ui.theme.NumberStyle
 
 /** Übersicht, vorerst nur Bitcoin (Vorgabe Nutzer). */
 @Composable
-fun PortfolioScreen(data: LoadedState, onOpenBtc: () -> Unit, onAddSource: () -> Unit) {
+fun PortfolioScreen(
+    data: LoadedState,
+    intraday: IntradayState,
+    onNeedIntraday: (force: Boolean) -> Unit,
+    onOpenBtc: () -> Unit,
+    onAddSource: () -> Unit,
+) {
     val p = data.portfolio
     LazyColumn(contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -55,6 +63,14 @@ fun PortfolioScreen(data: LoadedState, onOpenBtc: () -> Unit, onAddSource: () ->
                 }
                 Text("Kurs: ${Fmt.eur(p.priceEur)} / BTC", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
             }
+        }
+        item {
+            PortfolioChartCard(
+                history = data.history,
+                accounts = data.portfolio.holdings.map { it.account },
+                intraday = intraday,
+                onNeedIntraday = onNeedIntraday,
+            )
         }
         item {
             GlassCard {

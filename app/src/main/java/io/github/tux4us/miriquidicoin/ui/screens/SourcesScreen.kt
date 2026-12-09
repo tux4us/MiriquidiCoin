@@ -66,6 +66,7 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
     val detected = remember(xpub) { runCatching { ExtendedPublicKey.parse(xpub.trim()).defaultScriptType }.getOrNull() }
     var taproot by remember { mutableStateOf(false) }
     var esplora by remember(data.esploraUrl) { mutableStateOf(data.esploraUrl) }
+    var fallback by remember(data.esploraFallbackUrl) { mutableStateOf(data.esploraFallbackUrl.orEmpty()) }
     var cbKeyName by remember { mutableStateOf("") }
     var cbPem by remember { mutableStateOf("") }
     var deleteAcc by remember { mutableStateOf<io.github.tux4us.miriquidicoin.core.model.Account?>(null) }
@@ -239,6 +240,19 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
                 Row {
                     TextButton(onClick = { vm.setEsploraUrl(esplora) }) { Text("Speichern", color = MqColors.Accent) }
                     TextButton(onClick = { esplora = io.github.tux4us.miriquidicoin.core.sync.EsploraWalletSync.DEFAULT_ESPLORA; vm.setEsploraUrl(esplora) }) { Text("Standard", color = MqColors.TextSecondary) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Ausweichserver", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Wird nur genutzt, wenn der Server oben nicht erreichbar ist oder drosselt (z. B. „Unable to resolve host“ oder HTTP 429). " +
+                        "Er sieht dann ebenfalls einzelne Adressen. Leer lassen = aus.",
+                    style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
+                )
+                OutlinedTextField(fallback, { fallback = it }, label = { Text("URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(onClick = { vm.setEsploraFallback(fallback) }) { Text("Speichern", color = MqColors.Accent) }
+                    TextButton(onClick = { fallback = io.github.tux4us.miriquidicoin.core.sync.EsploraWalletSync.FALLBACK_ESPLORA; vm.setEsploraFallback(fallback) }) { Text("blockstream.info", color = MqColors.TextSecondary) }
+                    if (data.esploraFallbackUrl != null) TextButton(onClick = { fallback = ""; vm.setEsploraFallback(null) }) { Text("Aus", color = MqColors.TextSecondary) }
                 }
             }
         }
