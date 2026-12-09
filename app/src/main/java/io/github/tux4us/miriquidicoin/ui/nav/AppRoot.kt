@@ -110,7 +110,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 }
                 is UiState.Ready -> Box(Modifier.padding(padding)) {
                   NavHost(nav, startDestination = Routes.PORTFOLIO) {
-                    composable(Routes.PORTFOLIO) { PortfolioScreen(s.data, intraday, onNeedIntraday = { vm.loadIntraday(it) }, onOpenBtc = { nav.navigate(Routes.BTC_DETAIL) }, onAddSource = { nav.navigate(Routes.SOURCES) }) }
+                    composable(Routes.PORTFOLIO) { PortfolioScreen(s.data, intraday, onNeedIntraday = { vm.loadIntraday(it) }, onRefreshPrices = { vm.syncPrices() }, onOpenBtc = { nav.navigate(Routes.BTC_DETAIL) }, onAddSource = { nav.navigate(Routes.SOURCES) }) }
                     composable(Routes.TRANSACTIONS) { TransactionsScreen(s.data, onConfirmLink = vm::confirmLink, onOverride = vm::setTypeOverride) }
                     composable(Routes.GAINS) { GainsScreen(s.data, year, vm::selectYear) }
                     composable(Routes.TAX) { TaxScreen(s.data, year, vm::selectYear, onExportCsv = vm::exportTaxCsv, onExportPdf = vm::exportPdf) }

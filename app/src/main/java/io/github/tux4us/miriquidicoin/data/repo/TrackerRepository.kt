@@ -6,7 +6,6 @@ import io.github.tux4us.miriquidicoin.core.importer.CoinbaseCsvImporter
 import io.github.tux4us.miriquidicoin.core.importer.ImportResult
 import io.github.tux4us.miriquidicoin.core.net.Http
 import io.github.tux4us.miriquidicoin.core.net.isNetworkProblem
-import io.github.tux4us.miriquidicoin.core.sync.BitstampPriceSource
 import io.github.tux4us.miriquidicoin.core.sync.CoinbaseClient
 import io.github.tux4us.miriquidicoin.core.sync.EsploraWalletSync
 import io.github.tux4us.miriquidicoin.core.model.withTypeOverrides
@@ -22,6 +21,8 @@ import io.github.tux4us.miriquidicoin.core.model.TransferLink
 import io.github.tux4us.miriquidicoin.core.model.TxEvent
 import io.github.tux4us.miriquidicoin.core.price.InMemoryPriceProvider
 import io.github.tux4us.miriquidicoin.core.price.PriceProvider
+import io.github.tux4us.miriquidicoin.core.sync.PriceUpdate
+import io.github.tux4us.miriquidicoin.core.sync.PriceUpdater
 import io.github.tux4us.miriquidicoin.core.sample.SampleData
 import io.github.tux4us.miriquidicoin.data.db.AccountEntity
 import io.github.tux4us.miriquidicoin.data.db.PricePointEntity
@@ -139,17 +140,34 @@ class TrackerRepository(private val dao: TrackerDao) {
     }
 
     /** Tageskurse ab dem ersten Ereignis (spätestens 2023) bis heute, plus aktueller Kurs. Überschreibt Beispielkurse. */
-    suspend fun syncPrices(http: Http): Int {
-        val source = BitstampPriceSource(http)
+    /**
+     * Kurse aktualisieren (robust, siehe PriceUpdater): Tageskurse ab der ersten Lücke von Bitstamp,
+     * aktueller Kurs von Bitstamp oder ersatzweise Kraken/Coinbase. Zeitpunkt und Quelle werden gespeichert.
+     * Wirft nur, wenn gar nichts geladen werden konnte.
+     */
+    suspend fun syncPrices(http: Http): PriceUpdate {
         val first = dao.events().minOfOrNull { java.time.Instant.ofEpochMilli(it.timestampMs).atZone(java.time.ZoneOffset.UTC).toLocalDate() }
-        val from = listOfNotNull(first, LocalDate.of(2023, 1, 1)).min()
+        val earliest = listOfNotNull(first, LocalDate.of(2023, 1, 1)).min()
         val today = LocalDate.now()
-        val closes = source.dailyClose(from, today)
-        val points = closes.map { (d, p) -> PricePointEntity(d.toString(), p.toPlainString(), "bitstamp-close") }.toMutableList()
-        runCatching { source.currentPrice() }.getOrNull()?.let { points += PricePointEntity(today.toString(), it.toPlainString(), "bitstamp-ticker") }
-        dao.upsertPrices(points)
-        return closes.size
+        val stored = dao.prices().filter { it.source != "BEISPIEL" }.map { LocalDate.parse(it.date) }.toSet()
+        val upd = PriceUpdater(http).update(stored, earliest, today)
+        val points = upd.dailyCloses.map { (d, p) -> PricePointEntity(d.toString(), p.toPlainString(), "bitstamp-close") }.toMutableList()
+        val current = upd.current
+        if (current != null) points += PricePointEntity(today.toString(), current.toPlainString(), upd.currentSource ?: "ticker")
+        if (points.isNotEmpty()) dao.upsertPrices(points)
+        if (current != null) {
+            dao.upsertSettings(listOf(
+                SettingEntity(KEY_PRICE_UPDATED_MS, System.currentTimeMillis().toString()),
+                SettingEntity(KEY_PRICE_SOURCE, upd.currentSource.orEmpty()),
+            ))
+        }
+        if (!upd.anySuccess) throw java.io.IOException(upd.problems.firstOrNull() ?: "Kurse nicht abrufbar")
+        return upd
     }
+
+    /** Wann der aktuelle Kurs zuletzt erfolgreich geholt wurde (ms) und von wo. */
+    suspend fun priceStatus(): Pair<Long, String?> =
+        (dao.setting(KEY_PRICE_UPDATED_MS)?.toLongOrNull() ?: 0L) to dao.setting(KEY_PRICE_SOURCE)?.takeIf { it.isNotBlank() }
 
     suspend fun syncCoinbase(keyName: String, privateKeyPem: String, http: Http): ImportSummary {
         val acc = Account("coinbase", "Coinbase", AccountType.EXCHANGE, "coinbase-api")
@@ -207,6 +225,8 @@ class TrackerRepository(private val dao: TrackerDao) {
 
     companion object {
         const val KEY_REFORM = "reform2027"
+        const val KEY_PRICE_UPDATED_MS = "priceUpdatedMs"
+        const val KEY_PRICE_SOURCE = "priceSource"
         const val KEY_SAMPLE = "containsSampleData"
         const val KEY_ESPLORA = "esploraUrl"
         const val KEY_ESPLORA_FALLBACK = "esploraFallbackUrl"

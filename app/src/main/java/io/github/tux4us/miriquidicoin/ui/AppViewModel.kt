@@ -54,6 +54,11 @@ data class LoadedState(
     /** Lokale ID des Profils, das auf diesem Gerät "Ich" ist (gerätelokal, nie synchronisiert). */
     val meProfileId: String?,
     val cloudConfigured: Boolean,
+    /** Letzter erfolgreicher Abruf des aktuellen Kurses (ms, 0 = nie) und Quelle. */
+    val priceUpdatedMs: Long = 0,
+    val priceSource: String? = null,
+    /** Meldung, wenn die letzte automatische Kursaktualisierung fehlgeschlagen ist. */
+    val priceProblem: String? = null,
 ) {
     fun accountLabel(id: String) = accounts.firstOrNull { it.id == id }?.label ?: id
     val linkedEventIds: Set<String> = links.flatMap { listOf(it.outEventId, it.inEventId) }.toSet()
@@ -90,6 +95,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.refresh()
         val s = container.settings.current
         if (s.lastBgSyncMs > lastLoadMs || s.lastCloudSyncMs > lastLoadMs) reload()
+        autoRefreshPrices()
+    }
+
+    private var priceRefreshRunning = false
+    private var lastPriceProblem: String? = null
+
+    /**
+     * Kurs beim Öffnen und bei Rückkehr in die App automatisch holen, wenn er älter als [PRICE_MAX_AGE_MS] ist.
+     * Leise im Hintergrund: Fehler erscheinen nur als Hinweis an der Kurszeile, nicht als Snackbar.
+     */
+    fun autoRefreshPrices(force: Boolean = false) {
+        val data = (state.value as? UiState.Ready)?.data ?: return
+        if (priceRefreshRunning) return
+        if (!force && System.currentTimeMillis() - data.priceUpdatedMs < PRICE_MAX_AGE_MS) return
+        priceRefreshRunning = true
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { container.repository().syncPrices(container.http) } }
+                .onSuccess { lastPriceProblem = it.problems.firstOrNull()?.takeIf { _ -> it.current == null } }
+                .onFailure { lastPriceProblem = it.message ?: "Kurse nicht abrufbar" }
+            priceRefreshRunning = false
+            reload()
+        }
     }
 
     /** Laufender Sync/Export: Text für die Fortschrittsanzeige, null = nichts läuft. */
@@ -126,7 +153,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    init { reload() }
+    init {
+        reload().invokeOnCompletion { autoRefreshPrices() }
+    }
 
     fun selectYear(year: Int) { _selectedYear.value = year }
     fun consumeMessage() { _messages.value = null }
@@ -172,6 +201,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             coinbaseKeyName = container.keys.getSecret(cbKeyName(profile.id)),
             meProfileId = container.profiles.meId(),
             cloudConfigured = container.cloud.isConfigured(),
+            priceUpdatedMs = repo.priceStatus().first,
+            priceSource = repo.priceStatus().second,
+            priceProblem = lastPriceProblem,
         )
     }
 
@@ -260,7 +292,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun syncPrices() = runBusy("Kursabruf") {
-        "${container.repository().syncPrices(container.http)} Tageskurse aktualisiert"
+        val u = container.repository().syncPrices(container.http)
+        lastPriceProblem = if (u.current == null) u.problems.firstOrNull() else null
+        listOfNotNull(
+            u.current?.let { "Aktueller Kurs von ${priceSourceLabel(u.currentSource)}" },
+            if (u.dailyCloses.isNotEmpty()) "${u.dailyCloses.size} Tageskurse aktualisiert" else null,
+            u.problems.firstOrNull()?.let { "Hinweis: $it" },
+        ).joinToString(" · ")
     }
 
     fun saveCoinbaseKey(keyName: String, privateKeyPem: String) {
@@ -475,3 +513,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 enum class CsvSource { WALLET_OF_SATOSHI, POCKET, COINBASE }
+
+/** Kurs gilt nach 10 Minuten als veraltet und wird beim Öffnen der App neu geholt. */
+const val PRICE_MAX_AGE_MS = 10 * 60_000L
+
+fun priceSourceLabel(source: String?): String = when (source) {
+    "bitstamp-ticker", "bitstamp-close" -> "Bitstamp"
+    "kraken-ticker" -> "Kraken (Ausweichquelle)"
+    "coinbase-spot" -> "Coinbase (Ausweichquelle)"
+    null, "" -> "unbekannt"
+    else -> source
+}

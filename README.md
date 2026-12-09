@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.2.2 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
+- **Version:** 0.2.3 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later
@@ -32,7 +32,8 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 - Coinbase per Read-only-API-Schlüssel (CDP, ECDSA) oder Transaktions-CSV
 - Wallet of Satoshi per CSV (On-chain und Lightning)
 - Pocket per CSV (Spaltenformat noch vorläufig)
-- BTC/EUR-Tageskurse von Bitstamp
+- BTC/EUR-Tageskurse von Bitstamp (steuerlich stetige Quelle); nur fehlende und die letzten Tage werden nachgeladen, mit Wiederholung bei Zeitüberschreitung, HTTP 429 und 5xx
+- Aktueller Kurs automatisch beim Öffnen und bei Rückkehr in die App (wenn älter als 10 Minuten); fällt Bitstamp aus, ersatzweise Kraken oder Coinbase (nur Anzeigekurs). Stand und Quelle stehen unter dem Gesamtwert, Tippen aktualisiert
 - Automatische Erkennung von Transfers zwischen eigenen Konten (Tx-Hash, Betrag, Zeit)
 
 **Portfolio-Chart (Startseite, je Profil)**

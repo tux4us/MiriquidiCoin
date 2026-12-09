@@ -21,8 +21,8 @@ android {
         minSdk = 29 // Android 10
         targetSdk = 36
         // Einzige Stelle für die Version: BuildInfo liest sie zur Laufzeit aus dem Paket.
-        versionCode = 4 // bei jedem Update erhöhen
-        versionName = "0.2.2"
+        versionCode = 5 // bei jedem Update erhöhen
+        versionName = "0.2.3"
     }
 
     buildTypes {

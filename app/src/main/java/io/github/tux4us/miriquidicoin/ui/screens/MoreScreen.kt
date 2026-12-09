@@ -178,7 +178,7 @@ fun MoreScreen(data: LoadedState, vm: AppViewModel, onOpenSources: () -> Unit) {
             GlassCard {
                 Text("Wer sieht was", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Alle Daten bleiben verschlüsselt auf diesem Gerät, außer du schaltest die Nextcloud-Synchronisation ein (dann nur Ende-zu-Ende-verschlüsselt). Kein Konto, kein Tracking. Netzwerk nur für Syncs: der Esplora-Server sieht einzelne Adressen (nicht die zpub), Coinbase deinen Read-only-Schlüssel, Bitstamp nur Datumsabfragen. Mit Tor sieht keiner davon deine IP-Adresse.",
+                    "Alle Daten bleiben verschlüsselt auf diesem Gerät, außer du schaltest die Nextcloud-Synchronisation ein (dann nur Ende-zu-Ende-verschlüsselt). Kein Konto, kein Tracking. Netzwerk nur für Syncs: der Esplora-Server sieht einzelne Adressen (nicht die zpub), Coinbase deinen Read-only-Schlüssel, Bitstamp nur Kursabfragen (ist Bitstamp nicht erreichbar, kommt der aktuelle Kurs ersatzweise von Kraken oder Coinbase, ebenfalls ohne Bezug zu dir). Mit Tor sieht keiner davon deine IP-Adresse.",
                     style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
                 )
                 Spacer(Modifier.height(6.dp))

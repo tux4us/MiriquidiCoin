@@ -1,5 +1,6 @@
 package io.github.tux4us.miriquidicoin.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.tux4us.miriquidicoin.ui.IntradayState
 import io.github.tux4us.miriquidicoin.ui.LoadedState
+import io.github.tux4us.miriquidicoin.ui.priceSourceLabel
 import io.github.tux4us.miriquidicoin.ui.components.Fmt
 import io.github.tux4us.miriquidicoin.ui.components.GlassCard
 import io.github.tux4us.miriquidicoin.ui.components.Pill
@@ -35,6 +37,7 @@ fun PortfolioScreen(
     data: LoadedState,
     intraday: IntradayState,
     onNeedIntraday: (force: Boolean) -> Unit,
+    onRefreshPrices: () -> Unit,
     onOpenBtc: () -> Unit,
     onAddSource: () -> Unit,
 ) {
@@ -61,7 +64,7 @@ fun PortfolioScreen(
                     Spacer(Modifier.weight(1f))
                     Text("unrealisiert", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
                 }
-                Text("Kurs: ${Fmt.eur(p.priceEur)} / BTC", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
+                PriceStatusLine(data, onRefreshPrices)
             }
         }
         item {
@@ -117,6 +120,24 @@ fun PortfolioScreen(
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+/** Kurs mit Stand und Quelle; veraltet oder fehlgeschlagen in Orange, Tippen aktualisiert. */
+@Composable
+private fun PriceStatusLine(data: LoadedState, onRefresh: () -> Unit) {
+    val age = System.currentTimeMillis() - data.priceUpdatedMs
+    val stale = data.priceUpdatedMs == 0L || age > 60 * 60_000L || data.priceProblem != null
+    val stand = if (data.priceUpdatedMs == 0L) "noch nicht aktualisiert"
+    else "Stand ${Fmt.dateTime(java.time.Instant.ofEpochMilli(data.priceUpdatedMs))} · ${priceSourceLabel(data.priceSource)}"
+    Column(Modifier.fillMaxWidth().clickable(onClick = onRefresh).padding(top = 2.dp)) {
+        Text(
+            "Kurs: ${Fmt.eur(data.portfolio.priceEur)} / BTC · $stand  ↻",
+            style = MaterialTheme.typography.bodySmall, color = if (stale) MqColors.Taxable else MqColors.TextTertiary,
+        )
+        data.priceProblem?.let {
+            Text("Aktualisierung fehlgeschlagen: $it", style = MaterialTheme.typography.bodySmall, color = MqColors.Taxable)
+        }
     }
 }
 
