@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.2.3 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
+- **Version:** 0.3.1 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later
@@ -24,17 +24,17 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 - Verlustverrechnung innerhalb § 23, Hinweis auf Verlustvortrag
 - Regelwerk je Anschaffungszeitraum, vorbereitet für die diskutierte Reform 2027 (Abgeltungsteuer statt Haltefrist; nur Entwurf, standardmäßig aus)
 - Lightning-Zahlungen und in BTC gezahlte Gebühren als Veräußerung zum Tageskurs
-- Prüfliste für offene Punkte (ungedeckte Abgänge, Eingänge unklarer Herkunft, Transfer-Vorschläge) mit Umklassifizieren
+- Prüfliste für offene Punkte (ungedeckte Abgänge, Eingänge unklarer Herkunft, Transfer-Vorschläge) mit Umklassifizieren, Sammel-Einstufung je Konto, „Alle bestätigen“, Ablehnen und Lösen von Verknüpfungen
 - Steuerreport als PDF (Zusammenfassung Anlage SO plus Anhang je Veräußerung) und CSV
 
 **Datenquellen (nur Bitcoin)**
 - Hardware-Wallets wie BitBox per zpub/ypub/xpub (auch Taproot), watch-only. Adressen werden lokal abgeleitet und über eine Esplora-API abgefragt (Standard mempool.space, eigener Server einstellbar)
 - Coinbase per Read-only-API-Schlüssel (CDP, ECDSA) oder Transaktions-CSV
 - Wallet of Satoshi per CSV (On-chain und Lightning)
-- Pocket per CSV (Spaltenformat noch vorläufig)
+- Pocket per CSV (Format type/date/reference/price/cost/fee/value; Komma, Semikolon oder Tab). Auszahlungen werden mit den BitBox-Eingängen verknüpft
 - BTC/EUR-Tageskurse von Bitstamp (steuerlich stetige Quelle); nur fehlende und die letzten Tage werden nachgeladen, mit Wiederholung bei Zeitüberschreitung, HTTP 429 und 5xx
 - Aktueller Kurs automatisch beim Öffnen und bei Rückkehr in die App (wenn älter als 10 Minuten); fällt Bitstamp aus, ersatzweise Kraken oder Coinbase (nur Anzeigekurs). Stand und Quelle stehen unter dem Gesamtwert, Tippen aktualisiert
-- Automatische Erkennung von Transfers zwischen eigenen Konten (Tx-Hash, Betrag, Zeit)
+- Automatische Erkennung von Transfers zwischen eigenen Konten: gleicher Tx-Hash oder eindeutiger exakter Betrag (auch Betrag minus Netzwerkgebühr) innerhalb von 72 h wird sofort verknüpft; unsichere Treffer erscheinen als Vorschlag
 
 **Portfolio-Chart (Startseite, je Profil)**
 - Gesamtportfolio oder einzelne Wallets/Konten (Auswahl oberhalb des Charts)
@@ -182,7 +182,7 @@ Der Release-Keystore gehört **nicht** ins Repository (`*.jks`, `*.keystore` und
 - In BTC gezahlte Gebühren gelten als eigener Abgang zum Marktwert. Bei Verkauf oder Zahlung mindert ihr Wert zusätzlich den Erlös.
 - Ein Abgang ohne Gegenstück in einem eigenen Konto gilt vorläufig als Veräußerung und landet in der Prüfliste.
 - Freigrenzen gelten für alle privaten Veräußerungsgeschäfte bzw. sonstigen Leistungen des Jahres, nicht nur für Bitcoin.
-- Die Spaltenformate der Pocket- und Coinbase-CSV sowie die Abbildung der Coinbase-API-Typen sind noch nicht mit echten Dateien geprüft.
+- Pocket-CSV ist mit einer echten Datei geprüft (cost.amount ohne Gebühr, fee.amount als Anschaffungsnebenkosten). Coinbase-CSV und die Abbildung der Coinbase-API-Typen sind noch nicht mit echten Daten geprüft; bei Coinbase-Auszahlungen gilt: amount enthält die Netzwerkgebühr.
 - Öffentliche Esplora-Server wie mempool.space begrenzen die Abfragen (HTTP 429). Die App fragt deshalb langsam ab, wiederholt mit Pause und lädt bei weiteren Syncs nur Adressen mit neuen Transaktionen. Der erste Sync einer Wallet kann einige Minuten dauern; ein eigener Esplora-Server (Quellen → Esplora-Server) umgeht die Begrenzung.
 - „Unable to resolve host mempool.space“ heißt: Der Name wird nicht aufgelöst. Häufigste Ursache ist ein DNS-Blocker (Pi-hole, Blocklisten auf dem Gerät, Private DNS), der mempool.space sperrt. Abhilfe: mempool.space (und ggf. blockstream.info) dort freigeben, einen eigenen Esplora-Server eintragen oder unter Quellen einen Ausweichserver setzen.
 - Nur Bitcoin, nur Privatvermögen. Kein DeFi, keine anderen Coins, kein gewerblicher Handel.

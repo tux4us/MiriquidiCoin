@@ -29,6 +29,14 @@ abstract class TrackerDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertRaw(items: List<RawRecordEntity>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertOverrides(items: List<UserOverrideEntity>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) abstract suspend fun insertLinks(items: List<TransferLinkEntity>)
+    /** Für Quellen, deren Daten maßgeblich sind (Coinbase-API, Pocket-Export): Korrekturen am Format greifen beim nächsten Abgleich. */
+    @Upsert abstract suspend fun upsertEvents(items: List<TxEventEntity>)
+
+    /** Offene, unbestätigte Vorschläge und automatische Treffer (werden neu berechnet). Bestätigte, TxID-sichere und abgelehnte bleiben. */
+    @Query("DELETE FROM transfer_link WHERE confirmedByUser = 0 AND confidence >= 0 AND confidence < 1.0") abstract suspend fun deleteOpenLinks()
+    @Query("DELETE FROM transfer_link WHERE outEventId IN (:ids) OR inEventId IN (:ids)") abstract suspend fun deleteLinksOfEvents(ids: List<String>)
+    @Query("DELETE FROM tx_event WHERE id IN (:ids)") abstract suspend fun deleteEventsByIds(ids: List<String>)
+    @Query("DELETE FROM raw_record WHERE id IN (:ids)") abstract suspend fun deleteRawByIds(ids: List<String>)
 
     @Query("DELETE FROM user_override WHERE eventId = :eventId AND field = :field") abstract suspend fun deleteOverrides(eventId: String, field: String)
     @Query("DELETE FROM account") abstract suspend fun clearAccounts()

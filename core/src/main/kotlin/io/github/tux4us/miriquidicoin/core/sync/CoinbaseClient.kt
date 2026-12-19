@@ -29,7 +29,7 @@ import java.time.OffsetDateTime
 import java.util.Base64
 
 @Serializable data class CbMoney(val amount: String = "0", val currency: String = "")
-@Serializable data class CbNetwork(val hash: String? = null, val transaction_fee: CbMoney? = null)
+@Serializable data class CbNetwork(val hash: String? = null, val transaction_fee: CbMoney? = null, val transaction_amount: CbMoney? = null)
 @Serializable data class CbTransaction(
     val id: String,
     val type: String = "",
@@ -126,12 +126,21 @@ class CoinbaseClient(
         fun normalize(accountId: String, tx: CbTransaction): TxEvent? {
             if (tx.status != "completed" || tx.amount.currency != "BTC") return null
             val amount = BigDecimal(tx.amount.amount)
-            val sats = btcToSats(amount.abs().toPlainString())
+            val incoming = amount.signum() > 0
+            val fee = tx.network?.transaction_fee?.takeIf { it.currency == "BTC" && !incoming }?.let { btcToSats(BigDecimal(it.amount).abs().toPlainString()) } ?: 0L
+            val gross = btcToSats(amount.abs().toPlainString())
+            // Bei Auszahlungen enthält "amount" die Netzwerkgebühr (Doku-Beispiel: -0.00133 = 0.001 + 0.00033).
+            // Gesendet wird network.transaction_amount; fehlt es, amount minus Gebühr.
+            val sats = when {
+                incoming || fee == 0L -> gross
+                tx.network?.transaction_amount?.currency == "BTC" -> btcToSats(BigDecimal(tx.network.transaction_amount.amount).abs().toPlainString())
+                gross > fee -> gross - fee
+                else -> gross
+            }
             if (sats == 0L) return null
             val eur = tx.native_amount?.takeIf { it.currency == "EUR" }?.let { BigDecimal(it.amount).abs() }
             val ts = OffsetDateTime.parse(tx.created_at).toInstant()
             val id = "coinbase:${tx.id}"
-            val incoming = amount.signum() > 0
             val type = when (tx.type) {
                 "buy" -> EventType.BUY
                 "sell" -> EventType.SELL
@@ -142,7 +151,6 @@ class CoinbaseClient(
                 "pro_withdrawal", "exchange_withdrawal" -> if (incoming) EventType.TRANSFER_IN else EventType.TRANSFER_OUT
                 else -> return null
             }
-            val fee = tx.network?.transaction_fee?.takeIf { it.currency == "BTC" && !incoming }?.let { btcToSats(BigDecimal(it.amount).abs().toPlainString()) } ?: 0L
             val onchain = type == EventType.TRANSFER_IN || type == EventType.TRANSFER_OUT
             return TxEvent(
                 id = id, accountId = accountId, timestamp = ts, type = type, amountSats = sats,

@@ -284,7 +284,8 @@ class FifoEngine(
                             // Lot zieht mit Originaldatum und anteiligen Kosten ins Zielkonto um
                             insertLot(MutableLot("${p.lot?.id ?: e.id}>${inn.accountId}#$seq", inn.accountId, p.acquiredAt, p.sats, p.sats, p.cost, p.lot?.origin ?: EventType.TRANSFER_IN, p.lot?.sourceEventId ?: e.id, seq++))
                         }
-                        disposeFee(e, implicitFee + e.feeSats)
+                        // Gebühr nur einmal: Manche Quellen melden den Betrag inkl. Gebühr (dann ist implicitFee == feeSats)
+                        disposeFee(e, if (e.feeSats > 0 && implicitFee == e.feeSats) e.feeSats else implicitFee + e.feeSats)
                     }
                 }
             }

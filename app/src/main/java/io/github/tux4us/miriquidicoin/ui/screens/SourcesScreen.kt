@@ -177,11 +177,10 @@ fun SourcesScreen(data: LoadedState, vm: AppViewModel, onBack: () -> Unit) {
             GlassCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Pocket (CSV)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Pill("Format vorläufig", MqColors.Taxable)
                 }
                 Text(
-                    "In Pocket: Account → Transactions → Export. Käufe werden mit den Eingängen auf der BitBox verknüpft. " +
-                        "Das Spaltenformat ist noch angenommen und wird mit einer echten Datei angepasst.",
+                    "In Pocket: Account → Transactions → Export. Immer die vollständige Datei importieren, erneuter Import aktualisiert. " +
+                        "Auszahlungen werden automatisch mit den Eingängen auf der BitBox verknüpft, die BitBox übernimmt Kaufdatum und Kaufpreis.",
                     style = MaterialTheme.typography.bodySmall, color = MqColors.TextSecondary,
                 )
                 Spacer(Modifier.height(8.dp))

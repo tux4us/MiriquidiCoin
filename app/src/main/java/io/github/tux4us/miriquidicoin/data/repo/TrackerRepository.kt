@@ -12,6 +12,8 @@ import io.github.tux4us.miriquidicoin.core.model.withTypeOverrides
 import io.github.tux4us.miriquidicoin.data.db.UserOverrideEntity
 import io.github.tux4us.miriquidicoin.core.importer.PocketCsvImporter
 import io.github.tux4us.miriquidicoin.core.importer.TransferMatcher
+import io.github.tux4us.miriquidicoin.core.importer.isActive
+import io.github.tux4us.miriquidicoin.core.importer.isRejected
 import io.github.tux4us.miriquidicoin.core.importer.WalletOfSatoshiCsvImporter
 import io.github.tux4us.miriquidicoin.core.model.Account
 import io.github.tux4us.miriquidicoin.core.model.AccountType
@@ -53,7 +55,18 @@ data class PortfolioData(
     val esploraFallbackUrl: String?,
 )
 
-data class ImportSummary(val imported: Int, val skipped: Int, val issues: List<String>, val newLinkSuggestions: Int, val info: String? = null)
+data class ImportSummary(
+    val imported: Int,
+    val skipped: Int,
+    val issues: List<String>,
+    val newLinkSuggestions: Int,
+    val info: String? = null,
+    /** Automatisch verknüpfte Transfers (TxID gleich oder eindeutiger exakter Betrag). */
+    val autoLinked: Int = 0,
+)
+
+/** Ergebnis der Transfer-Zuordnung. */
+data class MatchSummary(val autoLinked: Int, val suggested: Int)
 
 /** Brücke zwischen verschlüsselter Datenbank (Room) und der reinen Kotlin-Engine in :core. */
 class TrackerRepository(private val dao: TrackerDao) {
@@ -76,7 +89,8 @@ class TrackerRepository(private val dao: TrackerDao) {
     suspend fun load(): PortfolioData {
         val prices = dao.prices().associate { LocalDate.parse(it.date) to BigDecimal(it.eurPerBtc) }
         val allLinks = dao.links().map { TransferLink(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) }
-        val (active, suggested) = allLinks.partition { it.confirmedByUser || it.confidence >= 1.0 }
+        val active = allLinks.filter { it.isActive }
+        val suggested = allLinks.filter { !it.isActive && !it.isRejected }
         return PortfolioData(
             accounts = dao.accounts().map { it.toModel() },
             events = dao.events().map { it.toModel() }.withTypeOverrides(typeOverrides()),
@@ -152,10 +166,9 @@ class TrackerRepository(private val dao: TrackerDao) {
         val stored = dao.prices().filter { it.source != "BEISPIEL" }.map { LocalDate.parse(it.date) }.toSet()
         val upd = PriceUpdater(http).update(stored, earliest, today)
         val points = upd.dailyCloses.map { (d, p) -> PricePointEntity(d.toString(), p.toPlainString(), "bitstamp-close") }.toMutableList()
-        val current = upd.current
-        if (current != null) points += PricePointEntity(today.toString(), current.toPlainString(), upd.currentSource ?: "ticker")
+        upd.current?.let { points += PricePointEntity(today.toString(), it.toPlainString(), upd.currentSource ?: "ticker") }
         if (points.isNotEmpty()) dao.upsertPrices(points)
-        if (current != null) {
+        if (upd.current != null) {
             dao.upsertSettings(listOf(
                 SettingEntity(KEY_PRICE_UPDATED_MS, System.currentTimeMillis().toString()),
                 SettingEntity(KEY_PRICE_SOURCE, upd.currentSource.orEmpty()),
@@ -172,7 +185,8 @@ class TrackerRepository(private val dao: TrackerDao) {
     suspend fun syncCoinbase(keyName: String, privateKeyPem: String, http: Http): ImportSummary {
         val acc = Account("coinbase", "Coinbase", AccountType.EXCHANGE, "coinbase-api")
         val res = CoinbaseClient(http, keyName, privateKeyPem).syncBtc(acc.id)
-        return store(acc, ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords))
+        // API-Daten sind maßgeblich: vorhandene Ereignisse werden aktualisiert (z. B. Auszahlungsbetrag ohne Gebühr ab 0.3.1)
+        return store(acc, ImportResult(res.events, res.issues.map { io.github.tux4us.miriquidicoin.core.importer.ImportIssue(0, it) }, res.rawRecords), replaceExisting = true)
     }
 
     suspend fun importCoinbaseCsv(csv: String): ImportSummary =
@@ -186,6 +200,39 @@ class TrackerRepository(private val dao: TrackerDao) {
 
     suspend fun confirmLink(link: TransferLink) =
         dao.upsertLinks(listOf(TransferLinkEntity(link.outEventId, link.inEventId, link.confidence, true)))
+
+    /** Alle offenen Vorschläge auf einmal bestätigen. @return Anzahl */
+    suspend fun confirmAllSuggestions(): Int {
+        val open = dao.links().filter { val l = it.toModel(); !l.isActive && !l.isRejected }
+        dao.upsertLinks(open.map { it.copy(confirmedByUser = true) })
+        return open.size
+    }
+
+    /** Vorschlag oder Verknüpfung ablehnen: das Paar wird nie wieder vorgeschlagen, beide Ereignisse sind wieder frei. */
+    suspend fun rejectLink(link: TransferLink): MatchSummary {
+        dao.upsertLinks(listOf(TransferLinkEntity(link.outEventId, link.inEventId, TransferMatcher.REJECTED, false)))
+        return rematch()
+    }
+
+    /**
+     * Transfer-Zuordnung über alle Konten neu berechnen. Offene Vorschläge und automatische Treffer werden verworfen und
+     * neu ermittelt; bestätigte, TxID-sichere und abgelehnte Verknüpfungen bleiben. Typ-Korrekturen werden berücksichtigt.
+     */
+    suspend fun rematch(): MatchSummary {
+        dao.deleteOpenLinks()
+        val existing = dao.links().map { it.toModel() }
+        val events = dao.events().map { it.toModel() }.withTypeOverrides(typeOverrides())
+        val found = TransferMatcher().suggest(events, existing)
+        dao.insertLinks(found.map { TransferLinkEntity(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) })
+        return MatchSummary(autoLinked = found.count { it.isActive }, suggested = found.count { !it.isActive })
+    }
+
+    /** Mehrere Ereignisse auf einmal umklassifizieren (Sammel-Einstufung in der Prüfliste). */
+    suspend fun setTypeOverrides(eventIds: Collection<String>, type: EventType?) {
+        val now = System.currentTimeMillis()
+        for (id in eventIds) dao.deleteOverrides(id, "type")
+        if (type != null) dao.insertOverrides(eventIds.map { UserOverrideEntity("$it:type", it, "type", type.name, "Nutzer (Sammel-Einstufung)", now) })
+    }
 
     /**
      * Legt eine watch-only Wallet per xpub/ypub/zpub an (BitBoxApp: Konto → Kontoinformationen → erweiterter öffentlicher Schlüssel).
@@ -205,23 +252,41 @@ class TrackerRepository(private val dao: TrackerDao) {
     suspend fun importWalletOfSatoshi(csv: String): ImportSummary =
         importInto(Account("wos", "Wallet of Satoshi", AccountType.WALLET, "wos-csv"), WalletOfSatoshiCsvImporter("wos").import(csv))
 
-    /** STUB-Format, siehe PocketCsvImporter. */
-    suspend fun importPocket(csv: String): ImportSummary =
-        importInto(Account("pocket", "Pocket", AccountType.EXCHANGE, "pocket-csv"), PocketCsvImporter("pocket").import(csv))
+    /**
+     * Pocket-Export (vollständige Historie). Vorhandene Pocket-Ereignisse werden aktualisiert. Auszahlungen, die der
+     * frühere Platzhalter-Import je Kauf erzeugt hat, werden entfernt, wenn die Datei echte Auszahlungszeilen enthält.
+     */
+    suspend fun importPocket(csv: String): ImportSummary {
+        val result = PocketCsvImporter("pocket").import(csv)
+        val newIds = result.events.map { it.id }.toSet()
+        val hasRealOuts = result.events.any { it.type == EventType.TRANSFER_OUT && it.note == "Auszahlung von Pocket" }
+        if (hasRealOuts) {
+            val stale = dao.events().filter { it.accountId == "pocket" && it.type == EventType.TRANSFER_OUT.name && it.id !in newIds }.map { it.id }
+            if (stale.isNotEmpty()) { dao.deleteLinksOfEvents(stale); dao.deleteEventsByIds(stale); dao.deleteRawByIds(stale) }
+        }
+        return store(Account("pocket", "Pocket", AccountType.EXCHANGE, "pocket-csv"), result, replaceExisting = true)
+    }
 
     private suspend fun importInto(account: Account, result: ImportResult): ImportSummary = store(account, result)
 
-    private suspend fun store(account: Account, result: ImportResult): ImportSummary {
+    private suspend fun store(account: Account, result: ImportResult, replaceExisting: Boolean = false): ImportSummary {
         if (dao.accounts().none { it.id == account.id }) dao.upsertAccounts(listOf(account.toEntity()))
-        val inserted = dao.insertEvents(result.events.map { it.toEntity() }).count { it != -1L }
+        val entities = result.events.map { it.toEntity() }
+        val inserted = if (replaceExisting) {
+            val known = dao.events().map { it.id }.toSet()
+            dao.upsertEvents(entities)
+            entities.count { it.id !in known }
+        } else {
+            dao.insertEvents(entities).count { it != -1L }
+        }
         val now = System.currentTimeMillis()
         dao.insertRaw(result.rawRecords.map { (id, line) -> RawRecordEntity(id, account.id, account.source, line, now) })
-        // Transfer-Vorschläge über alle Konten neu berechnen
-        val existing = dao.links().map { TransferLink(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) }
-        val suggestions = TransferMatcher().suggest(dao.events().map { it.toModel() }, existing)
-        dao.insertLinks(suggestions.map { TransferLinkEntity(it.outEventId, it.inEventId, it.confidence, it.confirmedByUser) })
-        return ImportSummary(inserted, result.events.size - inserted, result.issues.map { "Zeile ${it.line}: ${it.message}" }, suggestions.size)
+        // Transfer-Zuordnung über alle Konten neu berechnen
+        val m = rematch()
+        return ImportSummary(inserted, result.events.size - inserted, result.issues.map { "Zeile ${it.line}: ${it.message}" }, m.suggested, autoLinked = m.autoLinked)
     }
+
+    private fun TransferLinkEntity.toModel() = TransferLink(outEventId, inEventId, confidence, confirmedByUser)
 
     companion object {
         const val KEY_REFORM = "reform2027"

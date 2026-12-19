@@ -44,7 +44,11 @@ class PriceAndCoinbaseTest {
         val b = CoinbaseClient.normalize("cb", buy)!!
         assertEquals(EventType.BUY, b.type); assertEquals(1_000_000, b.amountSats); assertEur("410.50", b.eurValue!!)
         val s = CoinbaseClient.normalize("cb", send)!!
-        assertEquals(EventType.TRANSFER_OUT, s.type); assertEquals(500_000, s.amountSats); assertEquals(1_000, s.feeSats); assertEquals("abc", s.txHash)
+        // amount enthält die Netzwerkgebühr: 0.005 = 0.00499 gesendet + 0.00001 Gebühr
+        assertEquals(EventType.TRANSFER_OUT, s.type); assertEquals(499_000, s.amountSats); assertEquals(1_000, s.feeSats); assertEquals("abc", s.txHash)
+        val send2 = send.copy(id = "t4", network = CbNetwork("def", CbMoney("0.00033", "BTC"), CbMoney("0.001", "BTC")), amount = CbMoney("-0.00133", "BTC"))
+        val s2 = CoinbaseClient.normalize("cb", send2)!!
+        assertEquals(100_000, s2.amountSats); assertEquals(33_000, s2.feeSats)
         assertNull(CoinbaseClient.normalize("cb", pending))
     }
 

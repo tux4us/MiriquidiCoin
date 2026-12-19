@@ -55,6 +55,7 @@ import io.github.tux4us.miriquidicoin.ui.screens.MoreScreen
 import io.github.tux4us.miriquidicoin.ui.screens.PortfolioScreen
 import io.github.tux4us.miriquidicoin.ui.screens.SourcesScreen
 import io.github.tux4us.miriquidicoin.ui.screens.TaxScreen
+import io.github.tux4us.miriquidicoin.ui.screens.TransactionActions
 import io.github.tux4us.miriquidicoin.ui.screens.TransactionsScreen
 import io.github.tux4us.miriquidicoin.ui.theme.MqColors
 
@@ -111,7 +112,17 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                 is UiState.Ready -> Box(Modifier.padding(padding)) {
                   NavHost(nav, startDestination = Routes.PORTFOLIO) {
                     composable(Routes.PORTFOLIO) { PortfolioScreen(s.data, intraday, onNeedIntraday = { vm.loadIntraday(it) }, onRefreshPrices = { vm.syncPrices() }, onOpenBtc = { nav.navigate(Routes.BTC_DETAIL) }, onAddSource = { nav.navigate(Routes.SOURCES) }) }
-                    composable(Routes.TRANSACTIONS) { TransactionsScreen(s.data, onConfirmLink = vm::confirmLink, onOverride = vm::setTypeOverride) }
+                    composable(Routes.TRANSACTIONS) { TransactionsScreen(
+                        s.data,
+                        actions = TransactionActions(
+                            confirmLink = vm::confirmLink,
+                            confirmAll = vm::confirmAllLinks,
+                            rejectLink = vm::rejectLink,
+                            override = vm::setTypeOverride,
+                            bulkOverride = vm::setTypeOverrides,
+                            rematch = vm::rematch,
+                        ),
+                    ) }
                     composable(Routes.GAINS) { GainsScreen(s.data, year, vm::selectYear) }
                     composable(Routes.TAX) { TaxScreen(s.data, year, vm::selectYear, onExportCsv = vm::exportTaxCsv, onExportPdf = vm::exportPdf) }
                     composable(Routes.MORE) { MoreScreen(s.data, vm, onOpenSources = { nav.navigate(Routes.SOURCES) }) }

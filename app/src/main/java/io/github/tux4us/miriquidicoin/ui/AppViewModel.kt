@@ -283,6 +283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listOfNotNull(
             "${s.imported} neu, ${s.skipped} schon vorhanden",
             s.info,
+            if (s.autoLinked > 0) "${s.autoLinked} Transfers verknüpft" else null,
             if (s.newLinkSuggestions > 0) "${s.newLinkSuggestions} Transfer-Vorschläge" else null,
             if (s.issues.isNotEmpty()) "${s.issues.size} Hinweise: ${s.issues.first()}" else null,
         ).joinToString(" · ")
@@ -338,8 +339,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTypeOverride(eventId: String, type: EventType?) = viewModelScope.launch {
-        container.repository().setTypeOverride(eventId, type); reload()
+        container.repository().run { setTypeOverride(eventId, type); rematch() }; reload()
     }
+
+    /** Sammel-Einstufung: mehrere Ereignisse auf einmal einem Typ zuordnen. */
+    fun setTypeOverrides(eventIds: List<String>, type: EventType?) = runBusy("Einstufen") {
+        val repo = container.repository()
+        repo.setTypeOverrides(eventIds, type)
+        val m = repo.rematch()
+        listOfNotNull("${eventIds.size} Ereignisse eingestuft", matchText(m)).joinToString(" · ")
+    }
+
+    fun confirmAllLinks() = runBusy("Vorschläge bestätigen") {
+        "${container.repository().confirmAllSuggestions()} Transfers bestätigt"
+    }
+
+    fun rejectLink(link: TransferLink) = runBusy("Verknüpfung lösen") {
+        val m = container.repository().rejectLink(link)
+        listOfNotNull("Verknüpfung gelöst", matchText(m)).joinToString(" · ")
+    }
+
+    fun rematch() = runBusy("Zuordnung") {
+        matchText(container.repository().rematch()) ?: "Keine neuen Zuordnungen gefunden"
+    }
+
+    private fun matchText(m: io.github.tux4us.miriquidicoin.data.repo.MatchSummary) = listOfNotNull(
+        if (m.autoLinked > 0) "${m.autoLinked} Transfers automatisch verknüpft" else null,
+        if (m.suggested > 0) "${m.suggested} Vorschläge zum Prüfen" else null,
+    ).joinToString(" · ").ifEmpty { null }
 
     fun exportPdf(uri: Uri, year: Int) = runBusy("PDF-Export") {
         val d = (state.value as? UiState.Ready)?.data ?: error("Keine Daten")
