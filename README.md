@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.3.1 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
+- **Version:** 0.3.2 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later

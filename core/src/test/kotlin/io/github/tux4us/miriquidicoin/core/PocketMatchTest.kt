@@ -44,6 +44,24 @@ class PocketMatchTest {
     }
 
     @Test
+    fun `Sparplan mit gleicher Referenz ergibt je Kauf ein eigenes Ereignis`() {
+        val more = listOf(
+            listOf("withdrawal", "2026-11-30T21:00:00.000Z", "", "", "", "", "", "BTC", "0.00000040", "BTC", "0.00100000"),
+            listOf("exchange", "2026-11-30T12:00:00.000Z", "RF84CYXYU8", "EUR", "45000", "EUR", "49.25", "EUR", "0.75", "BTC", "0.00100040"),
+        )
+        val text = (listOf(header) + rows + more).joinToString("\n") { it.joinToString(",") }
+        val r = PocketCsvImporter("pocket").import(text)
+        assertEquals(4, r.events.map { it.id }.toSet().size)
+        val ins = r.events.filter { it.type == EventType.TRANSFER_OUT }.mapIndexed { i, o ->
+            TxEvent("bb:$i", "bitbox", o.timestamp.plusSeconds(1800), EventType.TRANSFER_IN, o.amountSats, txHash = "%064x".format(i))
+        }
+        val links = TransferMatcher().suggest(r.events + ins)
+        assertEquals(2, links.count { it.isActive })
+        val res = engine().run(r.events + ins, links)
+        assertTrue(res.warnings.isEmpty(), res.warnings.toString())
+    }
+
+    @Test
     fun `Unbekanntes Format meldet Spalten`() {
         val r = PocketCsvImporter("pocket").import("foo;bar\n1;2\n")
         assertTrue(r.events.isEmpty())

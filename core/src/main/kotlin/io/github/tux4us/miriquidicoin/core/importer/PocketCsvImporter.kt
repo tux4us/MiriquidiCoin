@@ -130,7 +130,8 @@ class PocketCsvImporter(private val accountId: String) {
                 return@forEachIndexed
             }
             val sats = btc.movePointRight(8).setScale(0, RoundingMode.HALF_EVEN).longValueExact()
-            val ref = cell(r, cRef).ifBlank { "${ts.epochSecond}:$sats" }
+            // Die Referenz ist bei Sparplänen für alle Käufe gleich (z. B. RF95TN7V43): Zeitpunkt gehört deshalb immer zur ID
+            val ref = cell(r, cRef).let { if (it.isBlank()) "${ts.epochSecond}:$sats" else "$it:${ts.epochSecond}" }
             val txid = cell(r, cTx).takeIf { it.matches(TXID) }?.lowercase()
             val rawLine = header.zip(r).joinToString(", ") { (h, v) -> "$h=$v" }
             when (kind) {

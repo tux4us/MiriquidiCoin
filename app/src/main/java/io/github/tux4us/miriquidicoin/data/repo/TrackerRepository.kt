@@ -258,12 +258,17 @@ class TrackerRepository(private val dao: TrackerDao) {
      */
     suspend fun importPocket(csv: String): ImportSummary {
         val result = PocketCsvImporter("pocket").import(csv)
-        val newIds = result.events.map { it.id }.toSet()
         val hasRealOuts = result.events.any { it.type == EventType.TRANSFER_OUT && it.note == "Auszahlung von Pocket" }
-        if (hasRealOuts) {
-            val stale = dao.events().filter { it.accountId == "pocket" && it.type == EventType.TRANSFER_OUT.name && it.id !in newIds }.map { it.id }
-            if (stale.isNotEmpty()) { dao.deleteLinksOfEvents(stale); dao.deleteEventsByIds(stale); dao.deleteRawByIds(stale) }
-        }
+        val stale = dao.events().filter { e ->
+            e.accountId == "pocket" && (
+                // IDs bis 0.3.1 ("pocket:<ref>:buy|out") ohne Zeitpunkt: bei Sparplänen fielen alle Käufe auf eine ID zusammen
+                e.id.split(':').size == 3 ||
+                    // je Kauf erzeugte Auszahlungen, wenn die Datei echte Auszahlungszeilen hat
+                    (hasRealOuts && e.type == EventType.TRANSFER_OUT.name && e.note in SYNTHETIC_POCKET_OUT_NOTES)
+                )
+        }.map { it.id }
+        if (stale.isNotEmpty()) { dao.deleteLinksOfEvents(stale); dao.deleteEventsByIds(stale); dao.deleteRawByIds(stale) }
+        // Mehrere Dateien (z. B. je Jahr) nacheinander importieren ist möglich: vorhandene Zeilen anderer Dateien bleiben
         return store(Account("pocket", "Pocket", AccountType.EXCHANGE, "pocket-csv"), result, replaceExisting = true)
     }
 
@@ -289,6 +294,7 @@ class TrackerRepository(private val dao: TrackerDao) {
     private fun TransferLinkEntity.toModel() = TransferLink(outEventId, inEventId, confidence, confirmedByUser)
 
     companion object {
+        private val SYNTHETIC_POCKET_OUT_NOTES = setOf("Auszahlung an BitBox", "Auszahlung an eigene Wallet")
         const val KEY_REFORM = "reform2027"
         const val KEY_PRICE_UPDATED_MS = "priceUpdatedMs"
         const val KEY_PRICE_SOURCE = "priceSource"
