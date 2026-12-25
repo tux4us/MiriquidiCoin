@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.4.0 (in Entwicklung; einzige Stelle für beide Apps: `mq.versionName`/`mq.versionCode` in `gradle.properties`)
+- **Version:** 0.4.1 (in Entwicklung; einzige Stelle für beide Apps: `mq.versionName`/`mq.versionCode` in `gradle.properties`)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Desktop:** deb-Paket für Kubuntu/Ubuntu ab 24.04 (amd64), gleiche Oberfläche und Funktionen (siehe [Desktop-App](#desktop-app-kubuntu))
@@ -143,7 +143,7 @@ Wird ein Backup in ein verbundenes Profil eingespielt, hat beim nächsten Sync d
 Installieren oder aktualisieren (löst Abhängigkeiten mit auf, ein eigenes Java ist im Paket enthalten):
 
 ```bash
-sudo apt install ./miriquidicoin_0.4.0_amd64.deb
+sudo apt install ./miriquidicoin_0.4.1_amd64.deb
 ```
 
 Entfernen mit `sudo apt remove miriquidicoin`. Deine Daten in `~/.local/share/miriquidicoin` bleiben dabei erhalten.

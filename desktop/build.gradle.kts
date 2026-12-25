@@ -61,11 +61,16 @@ compose.desktop {
     }
 }
 
-// Eigene Vorlagen für Startmenü-Eintrag und Installationsskript (packaging/)
+// Eigene Vorlagen für Startmenü-Eintrag, Installationsskript (packaging/) und Icon.
+// Das Icon muss hier unter dem Programmnamen liegen, sonst setzt jpackage beim deb sein Standard-Icon ein.
+val debResources by tasks.registering(Sync::class) {
+    from("packaging")
+    from("icons/miriquidicoin.png") { rename { "MiriquidiCoin.png" } }
+    into(layout.buildDirectory.dir("debResources"))
+}
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
     if (targetFormat == TargetFormat.Deb) {
-        val packaging = layout.projectDirectory.dir("packaging")
-        inputs.dir(packaging)
-        freeArgs.addAll("--resource-dir", packaging.asFile.absolutePath)
+        inputs.files(debResources)
+        freeArgs.addAll("--resource-dir", layout.buildDirectory.dir("debResources").get().asFile.absolutePath)
     }
 }
