@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import io.github.tux4us.miriquidicoin.platform.SecretStore
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.Base64
@@ -18,10 +19,10 @@ import javax.crypto.spec.GCMParameterSpec
  *
  * TODO Optional: Entsperren nur nach Biometrie/Geräte-PIN (setUserAuthenticationRequired + BiometricPrompt).
  */
-class KeyManager(context: Context) {
+class KeyManager(context: Context) : SecretStore {
     private val prefs = context.getSharedPreferences("mq_keys", Context.MODE_PRIVATE)
 
-    fun databasePassphrase(profileId: String): ByteArray {
+    override fun databasePassphrase(profileId: String): ByteArray {
         val prefKey = "db_$profileId"
         prefs.getString(prefKey, null)?.let { return unwrap(it) }
         val passphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -30,13 +31,13 @@ class KeyManager(context: Context) {
     }
 
     /** Geheimnisse wie Coinbase-API-Schlüssel: Keystore-verschlüsselt, nie im Backup. */
-    fun putSecret(name: String, value: String?) {
+    override fun putSecret(name: String, value: String?) {
         prefs.edit().apply { if (value == null) remove("secret_$name") else putString("secret_$name", wrap(value.toByteArray())) }.apply()
     }
 
-    fun getSecret(name: String): String? = prefs.getString("secret_$name", null)?.let { String(unwrap(it)) }
+    override fun getSecret(name: String): String? = prefs.getString("secret_$name", null)?.let { String(unwrap(it)) }
 
-    fun deletePassphrase(profileId: String) {
+    override fun deletePassphrase(profileId: String) {
         prefs.edit().remove("db_$profileId").apply()
     }
 

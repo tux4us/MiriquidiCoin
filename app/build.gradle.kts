@@ -2,8 +2,6 @@ plugins {
     alias(libs.plugins.android.application)
     // AGP 9 bringt Kotlin-Unterstützung mit (built-in Kotlin), daher kein org.jetbrains.kotlin.android.
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
 }
 
 android {
@@ -20,9 +18,9 @@ android {
         applicationId = "io.github.tux4us.miriquidicoin"
         minSdk = 29 // Android 10
         targetSdk = 36
-        // Einzige Stelle für die Version: BuildInfo liest sie zur Laufzeit aus dem Paket.
-        versionCode = 8 // bei jedem Update erhöhen
-        versionName = "0.3.3"
+        // Version: nur in gradle.properties ändern (gilt für Android und Desktop)
+        versionCode = providers.gradleProperty("mq.versionCode").get().toInt()
+        versionName = providers.gradleProperty("mq.versionName").get()
     }
 
     buildTypes {
@@ -48,37 +46,18 @@ android {
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-}
-
 dependencies {
-    implementation(project(":core"))
+    // Oberfläche, Datenbank, Sync: gemeinsam mit der Desktop-App. Compose, Room, Navigation und Lifecycle kommen darüber mit.
+    implementation(project(":shared"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
 
-    implementation(platform(libs.compose.bom))
-    implementation(libs.compose.ui)
-    implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.foundation)
-    implementation(libs.compose.material3)
-    implementation(libs.compose.ui.tooling.preview)
-    debugImplementation(libs.compose.ui.tooling)
-
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.sqlite)
-
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
 }

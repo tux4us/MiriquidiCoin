@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=APPLICATION_NAME
+Comment=APPLICATION_DESCRIPTION
+Exec=APPLICATION_LAUNCHER
+Icon=APPLICATION_ICON
+Terminal=false
+Categories=DEPLOY_BUNDLE_CATEGORY
+Keywords=Bitcoin;Steuer;Portfolio;
+StartupNotify=true
+StartupWMClass=MiriquidiCoin

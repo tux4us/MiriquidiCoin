@@ -1,0 +1,79 @@
+package io.github.tux4us.miriquidicoin
+
+import io.github.tux4us.miriquidicoin.core.net.Http
+import io.github.tux4us.miriquidicoin.core.net.UrlConnectionHttp
+import io.github.tux4us.miriquidicoin.core.net.torSocksProxy
+import io.github.tux4us.miriquidicoin.data.backup.BackupManager
+import io.github.tux4us.miriquidicoin.data.cloud.CloudSyncManager
+import io.github.tux4us.miriquidicoin.data.db.AppDatabase
+import io.github.tux4us.miriquidicoin.data.profile.Profile
+import io.github.tux4us.miriquidicoin.data.profile.ProfileStore
+import io.github.tux4us.miriquidicoin.data.repo.TrackerRepository
+import io.github.tux4us.miriquidicoin.data.settings.AppSettings
+import io.github.tux4us.miriquidicoin.data.settings.SupportPrompt
+import io.github.tux4us.miriquidicoin.jobs.BackgroundJobs
+import io.github.tux4us.miriquidicoin.platform.Platform
+import io.github.tux4us.miriquidicoin.platform.SecretStore
+
+/** Einfache manuelle Abhängigkeitsverwaltung (Hilt kann später ergänzt werden). */
+class AppContainer(val platform: Platform) {
+    val profiles = ProfileStore(platform)
+    val keys: SecretStore = platform.secrets
+    val backup = BackupManager(platform)
+    val settings = AppSettings(platform)
+    val supportPrompt = SupportPrompt(platform)
+    val jobs by lazy { BackgroundJobs(this) }
+    /** Nextcloud-Synchronisation (Ende-zu-Ende-verschlüsselt, je Profil). */
+    val cloud by lazy { CloudSyncManager(platform, this) }
+
+    /** Einziger Weg ins Netz (Sync, Kurse). Mit Tor-Einstellung über den SOCKS-Proxy von Orbot. */
+    val http: Http
+        get() {
+            val s = settings.current
+            return UrlConnectionHttp(
+                if (s.torEnabled) torSocksProxy(s.torSocksPort) else null,
+            )
+        }
+
+    /** Eigene DB-Instanz für Hintergrundarbeit (Worker), unabhängig von der geöffneten UI-Datenbank. Nach Gebrauch schließen. */
+    fun openStandalone(profile: Profile): AppDatabase {
+        val pass = keys.databasePassphrase(profile.id)
+        return platform.openDatabase(profile.id, pass).also { pass.fill(0) }
+    }
+
+    private var openDb: AppDatabase? = null
+    private var openProfileId: String? = null
+
+    @Synchronized
+    fun database(profile: Profile = profiles.current()): AppDatabase {
+        if (openProfileId != profile.id || openDb == null) {
+            openDb?.close()
+            val pass = keys.databasePassphrase(profile.id)
+            openDb = platform.openDatabase(profile.id, pass)
+            pass.fill(0)
+            openProfileId = profile.id
+        }
+        return openDb!!
+    }
+
+    /**
+     * Profil endgültig löschen: Datenbankdatei, DB-Schlüssel, Coinbase-Schlüssel, Sync-Schlüssel und Checkpoint,
+     * optional die Sync-Datei dieses Geräts auf der Nextcloud. Blockierend (Netz), im Hintergrund aufrufen.
+     * @return Hinweis, falls die Nextcloud-Datei nicht gelöscht werden konnte
+     */
+    @Synchronized
+    fun deleteProfile(profile: Profile, removeRemoteState: Boolean): String? {
+        profiles.remove(profile.id) // wirft, wenn es das letzte Profil ist – dann bleibt alles unverändert
+        if (openProfileId == profile.id) { openDb?.close(); openDb = null; openProfileId = null }
+        val issue = cloud.forgetProfile(profile, removeRemoteState)
+        platform.deleteDatabase(profile.id)
+        keys.deletePassphrase(profile.id)
+        keys.putSecret("coinbase_key_${profile.id}", null)
+        keys.putSecret("coinbase_pem_${profile.id}", null)
+        return issue
+    }
+
+    fun repository(): TrackerRepository = TrackerRepository(database().dao())
+
+    val appVersion: String get() = BuildInfo.VERSION_NAME
+}

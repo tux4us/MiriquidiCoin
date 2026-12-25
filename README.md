@@ -1,6 +1,6 @@
 # MiriquidiCoin
 
-**Steuerliche Bitcoin-Portfolioverfolgung für Android, nach deutschem Recht. Local-first, ohne Server, ohne Konto.**
+**Steuerliche Bitcoin-Portfolioverfolgung für Android und Linux (Kubuntu), nach deutschem Recht. Local-first, ohne Server, ohne Konto.**
 
 MiriquidiCoin sammelt deine Bitcoin-Bewegungen aus Wallets und Börsen, rechnet Gewinne und Verluste nach FIFO je Wallet
 und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlüsselt auf deinem Gerät.
@@ -10,9 +10,10 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.3.3 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
+- **Version:** 0.4.0 (in Entwicklung; einzige Stelle für beide Apps: `mq.versionName`/`mq.versionCode` in `gradle.properties`)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
+- **Desktop:** deb-Paket für Kubuntu/Ubuntu ab 24.04 (amd64), gleiche Oberfläche und Funktionen (siehe [Desktop-App](#desktop-app-kubuntu))
 - **Lizenz:** GPL-3.0-or-later
 
 ## Funktionen
@@ -57,7 +58,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 ## Datenschutz
 
 - **Kein Server, kein Konto, kein Tracking, keine Analytics.** Es gibt keinen MiriquidiCoin-Server.
-- Alle Daten liegen lokal in einer SQLCipher-Datenbank (AES-256). Der Schlüssel ist zufällig und durch den Android Keystore geschützt.
+- Alle Daten liegen lokal in einer SQLCipher-Datenbank (AES-256). Der Schlüssel ist zufällig und durch den Android Keystore geschützt, auf dem Desktop durch KWallet.
 - Android-Cloud-Backups sind deaktiviert, damit keine unverschlüsselten Kopien das Gerät verlassen.
 - Netzwerkzugriffe gibt es nur, wenn du einen Abgleich startest oder den Hintergrund-Sync einschaltest:
 
@@ -83,12 +84,13 @@ core/   Reines Kotlin ohne Android, vollständig mit JUnit testbar
   sync/      Esplora-Wallet-Sync, Bitstamp-Kurse, Coinbase-API (JWT ES256)
   backup/    Backup-Verschlüsselung und -Archiv
   cloud/     Nextcloud-Sync: WebDAV-Client, Ende-zu-Ende-Verschlüsselung, zeilenweises Zusammenführen (HLC, Tombstones)
-app/    Android (Kotlin, Jetpack Compose, Material 3)
-  data/      Room + SQLCipher, Keystore, Profile, Backup, Repository, Nextcloud-Sync (cloud/)
-  ui/        Theme, Screens (Portfolio, Transaktionen, G/V, Steuer, Mehr, Quellen)
-  work/      Hintergrund-Sync und automatisches Backup (WorkManager)
-  report/    PDF-Report
-  security/  App-Sperre
+shared/ Gemeinsam für Android und Desktop (Compose Multiplatform, Material 3)
+  commonMain/   ui/ (Theme, Screens), data/ (Room, Profile, Backup, Repository, Nextcloud-Sync), jobs/, report/ (PDF),
+                platform/ (Schnittstellen für alles, was je System anders ist)
+  androidMain/  Schriften, Icons, Dateiauswahl, PDF-Ausgabe für Android
+  desktopMain/  verschlüsselter SQLite-Treiber (SQLCipher-Format), Dateidialoge (KDE), PDF-Ausgabe (PDFBox)
+app/    Android: Activity, Keystore, App-Sperre (Biometrie), WorkManager
+desktop/ Kubuntu: Fenster, KWallet, App-Passwort, systemd-Timer, deb-Paket (Vorlagen in packaging/)
 ```
 
 ## Nextcloud-Synchronisation
@@ -135,6 +137,40 @@ derselbe Eintrag auf zwei Geräten unterschiedlich geändert wurde, gewinnt die 
 Grenzen: Ändert sich das Sync-Passwort, müssen sich alle Geräte neu verbinden (noch keine Funktion zum Ändern).
 Geht die Uhr eines Geräts stark vor, gewinnen dessen Änderungen. Selbstsignierte Zertifikate und `http://` werden nicht unterstützt.
 Wird ein Backup in ein verbundenes Profil eingespielt, hat beim nächsten Sync der Stand der Nextcloud Vorrang; es wird nichts auf anderen Geräten gelöscht.
+
+## Desktop-App (Kubuntu)
+
+Installieren oder aktualisieren (löst Abhängigkeiten mit auf, ein eigenes Java ist im Paket enthalten):
+
+```bash
+sudo apt install ./miriquidicoin_0.4.0_amd64.deb
+```
+
+Entfernen mit `sudo apt remove miriquidicoin`. Deine Daten in `~/.local/share/miriquidicoin` bleiben dabei erhalten.
+
+**Daten vom Telefon übernehmen:** auf dem Telefon das Profil unter **Mehr → Synchronisation** hochladen (falls noch nicht geschehen),
+am Rechner dieselbe Nextcloud mit eigenem App-Passwort eintragen und **Profil von der Nextcloud holen** wählen.
+Der Coinbase-API-Schlüssel wird nie synchronisiert und muss nur eingetragen werden, wenn auch der Rechner Coinbase abfragen soll.
+
+**Unterschiede zu Android**
+- Der Datenbankschlüssel liegt in KWallet. Beim ersten Start fragt KDE, ob die Brieftasche geöffnet werden darf.
+  Ohne KWallet lässt sich ein App-Passwort festlegen; es wird dann bei jedem Start abgefragt.
+- App-Sperre per Passwort statt Fingerabdruck. Einen Schutz gegen Bildschirmfotos gibt es unter Linux nicht.
+- Hintergrund-Sync und automatisches Backup laufen bei geschlossenem Fenster über einen systemd-Timer des Benutzers
+  (`systemctl --user status miriquidicoin.timer`). Er wird nur angelegt, wenn eine Automatik eingeschaltet ist. Beim Betrieb mit App-Passwort laufen sie nur bei offenem Fenster.
+  Vor dem Deinstallieren die Automatik ausschalten, dann wird auch der Timer entfernt.
+- Es läuft immer nur ein Fenster gleichzeitig.
+
+Paket selbst bauen (JDK 17 oder neuer mit `jpackage`, dazu `fakeroot`; am besten auf der ältesten Zielversion, also 24.04):
+
+```bash
+./gradlew :desktop:run                # direkt starten
+./gradlew :desktop:test               # Desktop-Tests
+./gradlew :desktop:packageDeb         # Ergebnis: desktop/build/compose/binaries/main/deb/
+```
+
+Enthält das JDK kein `jpackage` (z. B. das JBR aus Android Studio), ein vollständiges angeben:
+`sudo apt install openjdk-21-jdk fakeroot`, dann `./gradlew :desktop:packageDeb -Porg.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64`.
 
 ## Bauen
 
@@ -200,4 +236,4 @@ oder (nach deiner Wahl) jeder späteren Version, weitergeben und/oder verändern
 bereitgestellt. Den vollständigen Text findest du in [LICENSE](LICENSE).
 
 Enthaltene Schriften: Space Grotesk und Inter unter der SIL Open Font License 1.1 (siehe [`licenses/`](licenses/)).
-Verwendete Bibliotheken behalten ihre eigenen Lizenzen (u. a. Apache 2.0 für AndroidX/Kotlin, MIT für Bouncy Castle, BSD-artig für SQLCipher).
+Verwendete Bibliotheken behalten ihre eigenen Lizenzen (u. a. Apache 2.0 für AndroidX/Kotlin, MIT für Bouncy Castle, BSD-artig für SQLCipher; Desktop: Apache 2.0 für Compose Multiplatform, PDFBox und sqlite-jdbc, MIT für dbus-java).

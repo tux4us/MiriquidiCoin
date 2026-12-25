@@ -22,7 +22,11 @@ dependencyResolutionManagement {
 
 rootProject.name = "MiriquidiCoin"
 
-// :core  = reines Kotlin (Steuer-Engine, Importer, Backup-Kryptografie), ohne Android testbar
-// :app   = Android-App (Compose-UI, Room + SQLCipher, Keystore, SAF)
+// :core    = reines Kotlin (Steuer-Engine, Importer, Backup-Kryptografie, Nextcloud-Sync), ohne Android testbar
+// :shared  = gemeinsamer Teil beider Apps (Compose-Oberfläche, Room, Repository, Backup)
+// :app     = Android-App (SQLCipher, Keystore, WorkManager, Biometrie)
+// :desktop = Desktop-App für Linux (KWallet, deb-Paket)
 include(":core")
+include(":shared")
 include(":app")
+include(":desktop")

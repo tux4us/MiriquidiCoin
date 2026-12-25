@@ -21,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.tux4us.miriquidicoin.security.AppLock
+import io.github.tux4us.miriquidicoin.ui.AppViewModel
 import io.github.tux4us.miriquidicoin.ui.components.GlassBackground
 import io.github.tux4us.miriquidicoin.ui.nav.AppRoot
 import io.github.tux4us.miriquidicoin.ui.theme.MiriquidiTheme
@@ -29,7 +31,8 @@ import io.github.tux4us.miriquidicoin.ui.theme.MqColors
 
 /** FragmentActivity (statt ComponentActivity), weil BiometricPrompt sie benötigt. Compose funktioniert unverändert. */
 class MainActivity : FragmentActivity() {
-    private val settings get() = (application as MiriquidiApp).container.settings
+    private val container get() = (application as MiriquidiApp).container
+    private val settings get() = container.settings
     private var locked by mutableStateOf(false)
     private var lockError by mutableStateOf<String?>(null)
     private var stoppedAt = 0L
@@ -42,7 +45,7 @@ class MainActivity : FragmentActivity() {
         locked = settings.current.lockEnabled
         setContent {
             MiriquidiTheme {
-                if (locked) LockScreen(lockError) { unlock() } else AppRoot()
+                if (locked) LockScreen(lockError) { unlock() } else AppRoot(viewModel { AppViewModel(container) }, container.supportPrompt)
             }
         }
     }
