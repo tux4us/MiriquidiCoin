@@ -10,7 +10,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 > Prüfe alle Werte selbst oder lass sie von einer Steuerberaterin oder einem Steuerberater prüfen, bevor du sie
 > in deiner Steuererklärung verwendest. Es wird keine Haftung übernommen (siehe [LICENSE](LICENSE)).
 
-- **Version:** 0.3.2 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
+- **Version:** 0.3.3 (in Entwicklung; einzige Stelle: versionName/versionCode in app/build.gradle.kts)
 - **Package:** `io.github.tux4us.miriquidicoin`
 - **Android:** ab Android 10 (minSdk 29), targetSdk 36, compileSdk 37.2
 - **Lizenz:** GPL-3.0-or-later
@@ -24,7 +24,7 @@ und erstellt einen Steuerreport für die Anlage SO. Alle Daten bleiben verschlü
 - Verlustverrechnung innerhalb § 23, Hinweis auf Verlustvortrag
 - Regelwerk je Anschaffungszeitraum, vorbereitet für die diskutierte Reform 2027 (Abgeltungsteuer statt Haltefrist; nur Entwurf, standardmäßig aus)
 - Lightning-Zahlungen und in BTC gezahlte Gebühren als Veräußerung zum Tageskurs
-- Prüfliste für offene Punkte (ungedeckte Abgänge, Eingänge unklarer Herkunft, Transfer-Vorschläge) mit Umklassifizieren, Sammel-Einstufung je Konto, „Alle bestätigen“, Ablehnen und Lösen von Verknüpfungen
+- Prüfliste für offene Punkte (ungedeckte Abgänge, Eingänge unklarer Herkunft, Transfer-Vorschläge) mit Umklassifizieren, Sammel-Einstufung je Konto, „Alle bestätigen“, Ablehnen und Lösen von Verknüpfungen sowie „Als geprüft markieren“ (zurücknehmbar)
 - Steuerreport als PDF (Zusammenfassung Anlage SO plus Anhang je Veräußerung) und CSV
 
 **Datenquellen (nur Bitcoin)**

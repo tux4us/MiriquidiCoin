@@ -52,6 +52,8 @@ data class TransactionActions(
     val override: (String, EventType?) -> Unit,
     val bulkOverride: (List<String>, EventType?) -> Unit,
     val rematch: () -> Unit,
+    /** Hinweis als geprüft markieren (true) oder zurücknehmen (false). */
+    val acknowledge: (EngineWarning, Boolean) -> Unit,
 )
 
 @Composable
@@ -61,6 +63,7 @@ fun TransactionsScreen(data: LoadedState, actions: TransactionActions) {
     var bulk by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var expandedGroups by remember { mutableStateOf(setOf<String>()) }
     var showAllSuggestions by remember { mutableStateOf(false) }
+    var showAcknowledged by remember { mutableStateOf(false) }
     val warnings = data.result.warnings
     val events = remember(data.events) { data.events.sortedByDescending { it.timestamp } }
     val byId = remember(data.events) { data.events.associateBy { it.id } }
@@ -75,12 +78,16 @@ fun TransactionsScreen(data: LoadedState, actions: TransactionActions) {
         item { ScreenHeader("Transaktionen", "${data.events.size} Ereignisse · nur Bitcoin") }
 
         val openPoints = warnings.size + data.suggestedLinks.size
-        if (openPoints > 0) item {
+        val ackCount = data.acknowledgedWarnings.size
+        if (openPoints > 0 || ackCount > 0) item {
             GlassCard(onClick = { showChecklist = !showChecklist }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MqColors.Taxable, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Prüfliste: $openPoints offene Punkte", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text("Prüfliste: $openPoints offene Punkte", style = MaterialTheme.typography.titleMedium)
+                        if (ackCount > 0) Text("$ackCount als geprüft markiert", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary)
+                    }
                     Text(if (showChecklist) "weniger" else "anzeigen", style = MaterialTheme.typography.labelMedium, color = MqColors.Accent)
                 }
                 if (showChecklist) {
@@ -139,12 +146,22 @@ fun TransactionsScreen(data: LoadedState, actions: TransactionActions) {
                                     Text(if (accountId in expandedGroups) "einzeln ausblenden" else "einzeln anzeigen", color = MqColors.Accent)
                                 }
                             }
-                            if (accountId in expandedGroups) for (w in list) WarningRow(w, data, byId) { editing = it }
+                            if (accountId in expandedGroups) for (w in list) WarningRow(w, data, byId, onAcknowledge = { actions.acknowledge(w, true) }) { editing = it }
                         }
                     }
 
                     // ---- übrige Punkte ----
-                    for (w in otherWarnings) WarningRow(w, data, byId) { editing = it }
+                    for (w in otherWarnings) WarningRow(w, data, byId, onAcknowledge = { actions.acknowledge(w, true) }) { editing = it }
+
+                    // ---- als geprüft markierte Hinweise (zurücknehmbar) ----
+                    if (ackCount > 0) {
+                        TextButton(onClick = { showAcknowledged = !showAcknowledged }, modifier = Modifier.padding(top = 6.dp)) {
+                            Text(if (showAcknowledged) "Geprüfte ausblenden" else "$ackCount geprüfte Hinweise anzeigen", color = MqColors.Accent)
+                        }
+                        if (showAcknowledged) for (w in data.acknowledgedWarnings) {
+                            WarningRow(w, data, byId, acknowledged = true, onAcknowledge = { actions.acknowledge(w, false) }) { editing = it }
+                        }
+                    }
                     Text("Tippe auf einen Punkt oder ein Ereignis, um es umzuklassifizieren.", style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary, modifier = Modifier.padding(top = 10.dp))
                 }
             }
@@ -176,7 +193,14 @@ fun TransactionsScreen(data: LoadedState, actions: TransactionActions) {
 }
 
 @Composable
-private fun WarningRow(w: EngineWarning, data: LoadedState, byId: Map<String, TxEvent>, onEdit: (TxEvent) -> Unit) {
+private fun WarningRow(
+    w: EngineWarning,
+    data: LoadedState,
+    byId: Map<String, TxEvent>,
+    acknowledged: Boolean = false,
+    onAcknowledge: (() -> Unit)? = null,
+    onEdit: (TxEvent) -> Unit,
+) {
     val target = w.eventId?.let { byId[it] }
     Column(Modifier.padding(top = 10.dp).then(if (target != null) Modifier.clickable { onEdit(target) } else Modifier)) {
         Text(w.message, style = MaterialTheme.typography.bodyMedium)
@@ -188,6 +212,11 @@ private fun WarningRow(w: EngineWarning, data: LoadedState, byId: Map<String, Tx
             ).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, color = MqColors.TextTertiary,
         )
+        if (onAcknowledge != null && w.eventId != null) {
+            TextButton(onClick = onAcknowledge) {
+                Text(if (acknowledged) "Zurücknehmen" else "Als geprüft markieren", color = MqColors.Accent)
+            }
+        }
     }
 }
 

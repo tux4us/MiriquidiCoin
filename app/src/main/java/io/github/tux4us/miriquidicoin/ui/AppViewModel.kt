@@ -59,6 +59,8 @@ data class LoadedState(
     val priceSource: String? = null,
     /** Meldung, wenn die letzte automatische Kursaktualisierung fehlgeschlagen ist. */
     val priceProblem: String? = null,
+    /** Hinweise, die der Nutzer als geprüft markiert hat (nicht mehr in der Prüfliste). */
+    val acknowledgedWarnings: List<io.github.tux4us.miriquidicoin.core.engine.EngineWarning> = emptyList(),
 ) {
     fun accountLabel(id: String) = accounts.firstOrNull { it.id == id }?.label ?: id
     val linkedEventIds: Set<String> = links.flatMap { listOf(it.outEventId, it.inEventId) }.toSet()
@@ -176,7 +178,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (profile.withSampleData) repo.seedSampleDataIfEmpty()
         val data = repo.load()
         val engine = FifoEngine(TaxRuleSetResolver.germany(data.reform2027Enabled), data.prices)
-        val result = engine.run(data.events, data.links)
+        val raw = engine.run(data.events, data.links)
+        // Als geprüft markierte Hinweise aus der Prüfliste (und dem Entwurfsstatus des Reports) herausnehmen
+        val (acked, open) = raw.warnings.partition { w -> w.eventId != null && (w.eventId to w.code.name) in data.acknowledged }
+        val result = raw.copy(warnings = open)
         lastEngine = engine
         val years = (data.events.map { it.timestamp.berlinDate().year } + LocalDate.now().year).distinct().sorted()
         return LoadedState(
@@ -187,6 +192,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             links = data.links,
             suggestedLinks = data.suggestedLinks,
             result = result,
+            acknowledgedWarnings = acked,
             portfolio = PortfolioSummary.of(data.accounts, result, data.currentPriceEur, LocalDate.now()),
             history = runCatching { PortfolioHistories.daily(data.events, data.links, engine, data.priceMap, LocalDate.now()) }
                 .getOrDefault(PortfolioHistories.EMPTY),
@@ -348,6 +354,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         repo.setTypeOverrides(eventIds, type)
         val m = repo.rematch()
         listOfNotNull("${eventIds.size} Ereignisse eingestuft", matchText(m)).joinToString(" · ")
+    }
+
+    fun setAcknowledged(w: io.github.tux4us.miriquidicoin.core.engine.EngineWarning, acknowledged: Boolean) = viewModelScope.launch {
+        val id = w.eventId ?: return@launch
+        container.repository().setAcknowledged(id, w.code.name, acknowledged); reload()
     }
 
     fun confirmAllLinks() = runBusy("Vorschläge bestätigen") {

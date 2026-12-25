@@ -53,6 +53,8 @@ data class PortfolioData(
     val typeOverrides: Map<String, EventType>,
     val esploraUrl: String,
     val esploraFallbackUrl: String?,
+    /** Vom Nutzer als geprüft markierte Hinweise: (Ereignis-ID, WarningCode-Name). */
+    val acknowledged: Set<Pair<String, String>> = emptySet(),
 )
 
 data class ImportSummary(
@@ -102,6 +104,7 @@ class TrackerRepository(private val dao: TrackerDao) {
             reform2027Enabled = dao.setting(KEY_REFORM) == "true",
             containsSampleData = dao.setting(KEY_SAMPLE) == "true",
             typeOverrides = typeOverrides(),
+            acknowledged = acknowledged(),
             esploraUrl = esploraUrl(),
             esploraFallbackUrl = esploraFallbackUrl(),
         )
@@ -110,6 +113,17 @@ class TrackerRepository(private val dao: TrackerDao) {
     private suspend fun typeOverrides(): Map<String, EventType> =
         dao.overrides().filter { it.field == "type" }.sortedBy { it.createdAtMs }
             .associate { it.eventId to EventType.valueOf(it.newValue) }
+
+    /** Als geprüft markierte Hinweise. Gespeichert als user_override mit field "ack:<CODE>" (synchronisiert, im Backup). */
+    private suspend fun acknowledged(): Set<Pair<String, String>> =
+        dao.overrides().filter { it.field.startsWith(ACK_PREFIX) }.map { it.eventId to it.field.removePrefix(ACK_PREFIX) }.toSet()
+
+    /** Hinweis zu einem Ereignis als geprüft markieren bzw. zurücknehmen. */
+    suspend fun setAcknowledged(eventId: String, code: String, acknowledged: Boolean) {
+        val field = ACK_PREFIX + code
+        dao.deleteOverrides(eventId, field)
+        if (acknowledged) dao.insertOverrides(listOf(UserOverrideEntity("$eventId:$field", eventId, field, "true", "Nutzer: geprüft", System.currentTimeMillis())))
+    }
 
     /** Umklassifizieren: Korrektur als eigene Schicht (user_override), Rohdaten bleiben unverändert. */
     suspend fun setTypeOverride(eventId: String, type: EventType?) {
@@ -295,6 +309,7 @@ class TrackerRepository(private val dao: TrackerDao) {
 
     companion object {
         private val SYNTHETIC_POCKET_OUT_NOTES = setOf("Auszahlung an BitBox", "Auszahlung an eigene Wallet")
+        const val ACK_PREFIX = "ack:"
         const val KEY_REFORM = "reform2027"
         const val KEY_PRICE_UPDATED_MS = "priceUpdatedMs"
         const val KEY_PRICE_SOURCE = "priceSource"

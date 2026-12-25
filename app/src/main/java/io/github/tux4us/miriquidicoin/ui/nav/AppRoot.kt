@@ -121,6 +121,7 @@ fun AppRoot(vm: AppViewModel = viewModel()) {
                             override = vm::setTypeOverride,
                             bulkOverride = vm::setTypeOverrides,
                             rematch = vm::rematch,
+                            acknowledge = vm::setAcknowledged,
                         ),
                     ) }
                     composable(Routes.GAINS) { GainsScreen(s.data, year, vm::selectYear) }
